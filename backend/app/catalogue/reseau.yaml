@@ -1,0 +1,1150 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour les switchs (Cisco IOS / IOS-XE, Dell OS10), écrites par le projet dans ses propres mots.
+# Les référentiels sont cités par leur seul identifiant (Vuln ID et STIG ID DISA, numéro de section NSA, numéro de
+# recommandation ANSSI, numéro CIS vu sur tenable.com, intitulé de section Cisco) ; aucun texte n'en est recopié.
+# Les commandes sont données pour chaque système dans le même bloc (« ! Cisco IOS / IOS-XE », « ! Dell OS10 »).
+# Étude : docs/etude/bmc-reseau.md.
+plateforme: reseau
+version: "2026.12.1"
+objets:
+  switch: {fr: Switch, en: Switch}
+references:
+  net-stig-ios-xe-ndm:
+    titre: Cisco IOS XE Switch NDM Security Technical Implementation Guide
+    editeur: DISA
+    version: "V3R6 (2026-03-04)"
+    url: https://www.stigviewer.com/stigs/cisco_ios_xe_switch_ndm
+    licence: publication du gouvernement des États-Unis (DISA), diffusion publique
+  net-stig-ios-xe-l2s:
+    titre: Cisco IOS XE Switch L2S Security Technical Implementation Guide
+    editeur: DISA
+    version: "V3R2 (2025-05-19)"
+    url: https://www.stigviewer.com/stigs/cisco_ios_xe_switch_l2s
+    licence: publication du gouvernement des États-Unis (DISA), diffusion publique
+  net-stig-os10-ndm:
+    titre: Dell OS10 Switch NDM Security Technical Implementation Guide
+    editeur: DISA
+    version: "V1R1 (2024-12-11)"
+    url: https://www.stigviewer.com/stigs/dell_os10_switch_ndm
+    licence: publication du gouvernement des États-Unis (DISA), diffusion publique
+  net-cisco-harden-ios:
+    titre: Cisco Guide to Harden Cisco IOS Devices (document 13608)
+    editeur: Cisco
+    version: "mis à jour le 2024-09-12"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+    licence: documentation Cisco, tous droits réservés (cité par intitulé de section seulement)
+  net-cis-ios-xe-17:
+    titre: CIS Cisco IOS XE 17.x Benchmark (numéros relevés sur la page d'audit Tenable)
+    editeur: Center for Internet Security
+    version: "2.2.0"
+    url: https://www.tenable.com/audits/CIS_Cisco_IOS_XE_17.x_v2.2.0_L1
+    licence: CC BY-NC-SA 4.0 et conditions d'utilisation du CIS (numéro de recommandation cité seulement)
+  net-dell-os10-ug:
+    titre: OS10 Enterprise Edition User Guide
+    editeur: Dell Technologies
+    version: "10.4.1.0 (08 2018, Rev. A01)"
+    url: https://dl.dell.com/manuals/all-products/esuprt_networking_int/esuprt_networking_operating_systems/dell-emc-smartfabric-os10_Reference-Guide6_en-us.pdf
+    licence: documentation Dell, tous droits réservés (cité par nom de commande seulement)
+  net-nsa-nisg:
+    titre: Network Infrastructure Security Guide (U/OO/118623-22)
+    editeur: NSA
+    version: "1.0 (mars 2022, PP-22-0266), numéros de section de cette version"
+    url: https://www.aha.org/system/files/media/file/2022/03/nsa-network-infrastructure-security-guidance-for-network-administrators-march-2022.pdf
+    licence: publication du gouvernement des États-Unis (NSA), diffusion publique
+  net-anssi-commutateur:
+    titre: Recommandations pour la sécurisation d'un commutateur de desserte (DAT-NT-25/ANSSI/SDE/NP)
+    editeur: ANSSI
+    version: "1.0 (24 juin 2016)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/nt_commutateurs.pdf
+    licence: Licence Ouverte (Etalab)
+  net-anssi-admin-si:
+    titre: Recommandations relatives à l'administration sécurisée des systèmes d'information (ANSSI-PA-022)
+    editeur: ANSSI
+    version: "3.0 (11/05/2021)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-admin_securisee_si_v3-0.pdf
+    licence: Licence Ouverte v2.0 (Etalab)
+
+regles:
+  # ------------------------------------------------------------------------------------------------ administration
+  - id: net.telnet_desactive
+    objet: switch
+    titre: {fr: Telnet fermé pour l'administration, en: Telnet closed for administration}
+    pourquoi:
+      fr: >-
+        Telnet transporte l'identifiant, le mot de passe et chaque commande en clair : toute personne placée sur le
+        chemin récupère l'accès au switch.
+      en: >-
+        Telnet carries the user name, password and every command in clear text: anyone on the path obtains access to
+        the switch.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220556 (CISC-ND-001210)"}
+      - {ref: net-stig-os10-ndm, id: "V-269797 (OS10-NDM-000790)"}
+      - {ref: net-nsa-nisg, id: "7.1 Disable clear text administration services"}
+      - {ref: net-anssi-commutateur, id: R8}
+      - {ref: net-anssi-admin-si, id: R24}
+    gravite: critique
+    fait: telnet.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            line vty 0 15
+             transport input ssh
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            no ip telnet server enable
+            end
+            write memory
+      etapes:
+        fr: >-
+          Avant de couper Telnet, ouvrir une session SSH (clé d'hôte générée, compte qui s'y connecte) et la garder
+          ouverte pendant le changement ; prévoir l'accès console.
+        en: >-
+          Before closing Telnet, open an SSH session (host key generated, an account that can log in) and keep it
+          open during the change; have console access ready.
+      impact:
+        fr: >-
+          Couper Telnet alors que SSH n'est pas prêt fait perdre l'accès à distance au switch (retour par la console
+          seulement).
+        en: >-
+          Closing Telnet while SSH is not ready loses remote access to the switch (console access only).
+
+  - id: net.vty_ssh_seul
+    objet: switch
+    titre: {fr: Lignes vty limitées à SSH, en: vty lines restricted to SSH}
+    pourquoi:
+      fr: >-
+        Chaque ligne vty qui accepte « all » ou un autre transport laisse une porte en clair, même si les autres
+        lignes sont fermées.
+      en: >-
+        Any vty line accepting "all" or another transport leaves a clear-text door, even if the other lines are
+        closed.
+    references:
+      - {ref: net-cis-ios-xe-17, id: "1.2.2"}
+      - {ref: net-cisco-harden-ios, id: "Control Transport for vty and tty Lines"}
+      - {ref: net-anssi-commutateur, id: R8}
+    gravite: haute
+    fait: vty.transport_ssh_seul
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            line vty 0 15
+             transport input ssh
+            end
+            write memory
+      impact:
+        fr: >-
+          Garder une session SSH ouverte pendant le changement : sans SSH configuré, l'accès à distance est perdu.
+        en: Keep an SSH session open during the change; without SSH configured, remote access is lost.
+
+  - id: net.ssh_v2
+    objet: switch
+    titre: {fr: SSH limité à la version 2, en: SSH restricted to version 2}
+    pourquoi:
+      fr: SSH version 1 a des faiblesses de conception connues qui permettent d'intercepter ou de rejouer une session.
+      en: SSH version 1 has known design weaknesses that allow a session to be intercepted or replayed.
+    references:
+      - {ref: net-cis-ios-xe-17, id: "2.1.1.2"}
+      - {ref: net-cisco-harden-ios, id: SSHv2}
+      - {ref: net-anssi-commutateur, id: R4}
+    gravite: haute
+    fait: ssh.v2_seul
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            ip ssh version 2
+            end
+            write memory
+      impact:
+        fr: Les très vieux clients qui ne parlent que SSH v1 ne se connectent plus.
+        en: Very old clients that only speak SSH v1 can no longer connect.
+
+  - id: net.http_desactive
+    objet: switch
+    titre: {fr: Serveur web HTTP du switch arrêté, en: Switch HTTP web server stopped}
+    pourquoi:
+      fr: >-
+        Le serveur web intégré expose une interface d'administration en clair et a été la cible de failles graves ;
+        la ligne de commande par SSH suffit à l'administration.
+      en: >-
+        The built-in web server exposes a clear-text management interface and has been the target of serious
+        flaws; command line over SSH is enough for administration.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220534 (CISC-ND-000470)"}
+      - {ref: net-cisco-harden-ios, id: "Disable Unused Services"}
+      - {ref: net-nsa-nisg, id: "7.1 Disable clear text administration services"}
+      - {ref: net-anssi-commutateur, id: R6}
+    gravite: haute
+    fait: http.actif
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            no ip http server
+            end
+            write memory
+      impact:
+        fr: L'interface web (et les outils qui s'en servent, ex. assistants de configuration) n'est plus joignable en HTTP.
+        en: The web interface (and tools relying on it, e.g. setup wizards) is no longer reachable over HTTP.
+
+  - id: net.smart_install
+    objet: switch
+    titre: {fr: Smart Install désactivé, en: Smart Install disabled}
+    pourquoi:
+      fr: >-
+        Smart Install accepte sans authentification des ordres de copie de configuration et d'image : il a servi à
+        prendre la main sur des switchs à grande échelle.
+      en: >-
+        Smart Install accepts configuration and image copy orders without authentication: it has been used to take
+        over switches at scale.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Disable Smart Install"}
+      - {ref: net-stig-ios-xe-ndm, id: "V-220534 (CISC-ND-000470)"}
+    gravite: haute
+    fait: smart_install.actif
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            no vstack
+            end
+            write memory
+      impact:
+        fr: Le déploiement « zéro configuration » par Smart Install ne fonctionne plus pour ce switch.
+        en: Zero-touch deployment through Smart Install no longer works for this switch.
+
+  # ------------------------------------------------------------------------------------------------ mots de passe
+  - id: net.enable_secret
+    objet: switch
+    titre: {fr: Secret enable haché par un algorithme lent, en: Enable secret hashed with a slow algorithm}
+    pourquoi:
+      fr: >-
+        Le secret enable donne tous les droits ; un condensat MD5 (type 5) ou un mot de passe réversible (type 7) se
+        retrouve en clair en quelques heures à partir d'une sauvegarde de configuration.
+      en: >-
+        The enable secret grants full rights; an MD5 hash (type 5) or a reversible password (type 7) is recovered in
+        hours from a configuration backup.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220543 (CISC-ND-000620)"}
+      - {ref: net-cis-ios-xe-17, id: "1.4.1"}
+      - {ref: net-cisco-harden-ios, id: "Enhanced Password Security"}
+      - {ref: net-nsa-nisg, id: "5.5 Store passwords with secure algorithms"}
+    gravite: haute
+    fait: enable.algorithme
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: in, valeur: [scrypt, pbkdf2]}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (saisir le secret à l'invite ou à la place de NOUVEAU_SECRET)
+            configure terminal
+            enable algorithm-type scrypt secret NOUVEAU_SECRET
+            no enable password
+            end
+            write memory
+
+  - id: net.enable_password_absent
+    objet: switch
+    titre: {fr: Pas de « enable password », en: No "enable password"}
+    pourquoi:
+      fr: >-
+        « enable password » est stocké en clair ou en type 7, réversible par n'importe quel outil ; il reste
+        utilisable si le secret enable est absent.
+      en: >-
+        "enable password" is stored in clear text or as type 7, reversible with any tool; it remains usable if the
+        enable secret is missing.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Password Management"}
+      - {ref: net-nsa-nisg, id: "5.5 Store passwords with secure algorithms"}
+    gravite: haute
+    fait: enable.mot_de_passe
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (après avoir défini un enable secret de type 9)
+            configure terminal
+            no enable password
+            end
+            write memory
+
+  - id: net.comptes_hachage
+    objet: switch
+    titre: {fr: Comptes locaux hachés par un algorithme robuste, en: Local accounts hashed with a strong algorithm}
+    pourquoi:
+      fr: >-
+        Un compte local en « password » (clair ou type 7) ou haché en MD5 se récupère depuis une simple copie de la
+        configuration, souvent stockée sans protection.
+      en: >-
+        A local account using "password" (clear or type 7) or an MD5 hash is recovered from a mere copy of the
+        configuration, often stored unprotected.
+    references:
+      - {ref: net-cis-ios-xe-17, id: "1.4.3"}
+      - {ref: net-cisco-harden-ios, id: "Use of Type 7 Passwords"}
+      - {ref: net-nsa-nisg, id: "5.5 Store passwords with secure algorithms"}
+      - {ref: net-anssi-commutateur, id: R69}
+    gravite: haute
+    fait: comptes.hachage_faible.nombre
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (pour chaque compte en « password » ou « secret 5 »)
+            configure terminal
+            username NOM privilege 15 algorithm-type scrypt secret NOUVEAU_MOT_DE_PASSE
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10 (redéfinir le mot de passe : il est alors haché en SHA-512)
+            configure terminal
+            username NOM password NOUVEAU_MOT_DE_PASSE role sysadmin
+            end
+            write memory
+
+  - id: net.chiffrement_service
+    objet: switch
+    titre: {fr: Mots de passe masqués dans la configuration, en: Passwords obscured in the configuration}
+    pourquoi:
+      fr: >-
+        Sans « service password-encryption », les mots de passe des lignes et des clés restent lisibles dans
+        l'affichage de la configuration. Le masquage obtenu est faible : il évite la lecture par-dessus l'épaule,
+        pas plus.
+      en: >-
+        Without "service password-encryption", line passwords and keys stay readable when the configuration is
+        displayed. The obfuscation is weak: it prevents shoulder-surfing, nothing more.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Password Management"}
+      - {ref: net-anssi-commutateur, id: R69}
+    gravite: basse
+    fait: mdp.chiffrement_service
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            service password-encryption
+            end
+            write memory
+
+  - id: net.mdp_longueur
+    objet: switch
+    titre: {fr: Longueur minimale des mots de passe, en: Minimum password length}
+    pourquoi:
+      fr: Un mot de passe court tombe vite face à un essai systématique depuis le réseau d'administration.
+      en: A short password falls quickly to systematic guessing from the management network.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Password Management"}
+      - {ref: net-dell-os10-ug, id: "password-attributes min-length"}
+    gravite: moyenne
+    fait: mdp.longueur_min
+    test: {op: ge, valeur: $longueur}
+    parametres:
+      longueur: {type: entier, defaut: 12, min: 8, max: 32, libelle: {fr: Longueur minimale, en: Minimum length}}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            security passwords min-length {longueur}
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            password-attributes min-length {longueur}
+            end
+            write memory
+
+  - id: net.verrouillage
+    objet: switch
+    titre: {fr: Blocage après plusieurs échecs de connexion, en: Blocking after repeated login failures}
+    pourquoi:
+      fr: Sans limite, un attaquant peut essayer des mots de passe sans fin sur SSH ; un blocage temporaire l'en empêche.
+      en: Without a limit, an attacker can try passwords endlessly over SSH; a temporary block prevents it.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220524 (CISC-ND-000150)"}
+      - {ref: net-stig-os10-ndm, id: "V-269771 (OS10-NDM-000120)"}
+      - {ref: net-cisco-harden-ios, id: "Login Password Retry Lockout"}
+      - {ref: net-nsa-nisg, id: "4.6 Limit authentication attempts"}
+      - {ref: net-anssi-commutateur, id: R12}
+    gravite: moyenne
+    fait: connexion.verrouillage
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            login block-for 900 attempts 3 within 120
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10 (10.5 et suivantes)
+            configure terminal
+            password-attributes max-retry 3 lockout-period 15
+            end
+            write memory
+      impact:
+        fr: >-
+          Pendant le blocage, plus personne ne peut se connecter depuis le réseau (même avec le bon mot de passe) :
+          garder l'accès console ou une liste d'adresses exemptées.
+        en: >-
+          During the block nobody can log in from the network (even with the right password): keep console access or
+          an exempted address list.
+
+  - id: net.delai_vty
+    objet: switch
+    titre: {fr: Délai d'inactivité des sessions à distance, en: Remote session inactivity timeout}
+    pourquoi:
+      fr: Une session SSH oubliée sur un poste laisse le switch à qui s'y assoit ; le délai la ferme seule.
+      en: An SSH session forgotten on a workstation leaves the switch to whoever sits down; the timeout closes it.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220544 (CISC-ND-000720)"}
+      - {ref: net-stig-os10-ndm, id: "V-269789 (OS10-NDM-000530)"}
+      - {ref: net-cis-ios-xe-17, id: "1.2.8"}
+      - {ref: net-cisco-harden-ios, id: "EXEC Timeout"}
+      - {ref: net-nsa-nisg, id: "7.5 Set acceptable timeout period"}
+    gravite: moyenne
+    fait: session.delai_vty
+    test: {op: between, valeur: [1, $delai]}
+    parametres:
+      delai: {type: entier, defaut: 600, min: 60, max: 3600, libelle: {fr: Délai maximal (secondes), en: Maximum timeout (seconds)}}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (exec-timeout minutes secondes)
+            configure terminal
+            line vty 0 15
+             exec-timeout 0 {delai}
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10 (secondes, toutes les sessions)
+            configure terminal
+            exec-timeout {delai}
+            end
+            write memory
+
+  - id: net.delai_console
+    objet: switch
+    titre: {fr: Délai d'inactivité de la console, en: Console inactivity timeout}
+    pourquoi:
+      fr: >-
+        Une session console reste ouverte même câble débranché : la personne suivante qui branche un câble hérite des
+        droits.
+      en: >-
+        A console session stays open even after the cable is unplugged: the next person plugging in inherits the
+        rights.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Console and AUX Ports"}
+      - {ref: net-nsa-nisg, id: "7.5 Set acceptable timeout period"}
+    gravite: basse
+    fait: session.delai_console
+    test: {op: between, valeur: [1, $delai]}
+    parametres:
+      delai: {type: entier, defaut: 600, min: 60, max: 3600, libelle: {fr: Délai maximal (secondes), en: Maximum timeout (seconds)}}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            line con 0
+             exec-timeout 0 {delai}
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10 (le même délai s'applique à la console)
+            configure terminal
+            exec-timeout {delai}
+            end
+            write memory
+
+  - id: net.vty_acl
+    objet: switch
+    titre: {fr: Accès vty limité aux postes d'administration, en: vty access limited to admin workstations}
+    pourquoi:
+      fr: >-
+        Une liste d'accès sur les lignes vty réserve SSH au réseau d'administration : le reste du réseau ne peut même
+        pas tenter un mot de passe.
+      en: >-
+        An access list on vty lines reserves SSH for the management network: the rest of the network cannot even try
+        a password.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Control vty and tty Lines"}
+      - {ref: net-anssi-admin-si, id: R24}
+    gravite: moyenne
+    fait: vty.acl
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (adapter le réseau d'administration)
+            configure terminal
+            ip access-list standard ADMIN-VTY
+             permit 192.0.2.0 0.0.0.255
+            line vty 0 15
+             access-class ADMIN-VTY in
+            end
+            write memory
+      impact:
+        fr: >-
+          Une liste trop stricte coupe l'accès SSH depuis les postes non listés : tester depuis une seconde session avant de fermer la première.
+        en: A list that is too strict cuts SSH access from unlisted hosts; test from a second session before closing the first.
+
+  # ------------------------------------------------------------------------------------------------ SNMP
+  - id: net.snmp_communaute_connue
+    objet: switch
+    titre: {fr: Pas de communauté SNMP « public » ou « private », en: No "public" or "private" SNMP community}
+    pourquoi:
+      fr: >-
+        Ces deux valeurs sont essayées en premier par tous les outils de reconnaissance : elles livrent la topologie,
+        les tables d'adresses et parfois l'écriture.
+      en: >-
+        Both values are the first tried by every scanning tool: they disclose topology, address tables and sometimes
+        write access.
+    references:
+      - {ref: net-cisco-harden-ios, id: "SNMP Community Strings"}
+      - {ref: net-nsa-nisg, id: "7.11.3 SNMP"}
+    gravite: haute
+    fait: snmp.communaute_connue
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            no snmp-server community public
+            no snmp-server community private
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            no snmp-server community public
+            no snmp-server community private
+            end
+            write memory
+      impact:
+        fr: La supervision qui utilise ces communautés s'arrête tant qu'elle n'est pas passée en SNMP v3.
+        en: Monitoring using these communities stops until it is moved to SNMP v3.
+
+  - id: net.snmp_ecriture
+    objet: switch
+    titre: {fr: Aucune communauté SNMP en écriture, en: No read-write SNMP community}
+    pourquoi:
+      fr: >-
+        Une communauté RW permet de modifier ou de copier la configuration avec un mot partagé transmis en clair.
+      en: >-
+        An RW community lets anyone change or copy the configuration with a shared word sent in clear text.
+    references:
+      - {ref: net-cis-ios-xe-17, id: "1.5.4"}
+      - {ref: net-nsa-nisg, id: "7.8 Remove SNMP read-write community strings"}
+      - {ref: net-anssi-commutateur, id: R56}
+    gravite: haute
+    fait: snmp.communautes.ecriture
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Repérer la communauté en écriture dans la configuration (« snmp-server community … RW » / « … rw »), la
+          supprimer (« no snmp-server community NOM »), puis la recréer en lecture seule ou passer en SNMP v3.
+        en: >-
+          Find the read-write community in the configuration ("snmp-server community … RW" / "… rw"), remove it
+          ("no snmp-server community NAME"), then recreate it read-only or move to SNMP v3.
+
+  - id: net.snmp_v1v2c
+    objet: switch
+    titre: {fr: Pas de SNMP v1 / v2c (communautés), en: No SNMP v1 / v2c (communities)}
+    pourquoi:
+      fr: >-
+        SNMP v1 et v2c n'authentifient que par une communauté transmise en clair ; SNMP v3 avec authentification et
+        chiffrement remplit le même rôle sans ce défaut.
+      en: >-
+        SNMP v1 and v2c authenticate only with a community sent in clear text; SNMP v3 with authentication and
+        privacy serves the same purpose without that flaw.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220553 (CISC-ND-001140)"}
+      - {ref: net-stig-os10-ndm, id: "V-269793 (OS10-NDM-000740)"}
+      - {ref: net-nsa-nisg, id: "7.1 Disable clear text administration services"}
+      - {ref: net-anssi-commutateur, id: R57}
+    gravite: moyenne
+    fait: snmp.communautes.definies
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (v3 d'abord, puis suppression de chaque communauté)
+            configure terminal
+            snmp-server group SUPERVISION v3 priv
+            snmp-server user supervision SUPERVISION v3 auth sha MOT_DE_PASSE_AUTH priv aes 128 MOT_DE_PASSE_PRIV
+            no snmp-server community NOM
+            end
+            write memory
+      etapes:
+        fr: >-
+          Dell OS10 : créer le groupe et l'utilisateur SNMP v3 (commandes « snmp-server group » et « snmp-server
+          user » du guide de la version installée, niveau « priv »), basculer la supervision, puis retirer chaque
+          communauté par « no snmp-server community NOM ».
+        en: >-
+          Dell OS10: create the SNMP v3 group and user ("snmp-server group" and "snmp-server user" commands from the
+          guide of the installed release, "priv" level), move monitoring, then remove each community with "no
+          snmp-server community NAME".
+      impact:
+        fr: La supervision doit être passée en SNMP v3 avant la suppression des communautés, sinon elle perd le switch.
+        en: Monitoring must be moved to SNMP v3 before communities are removed, otherwise it loses the switch.
+
+  - id: net.snmp_acl
+    objet: switch
+    titre: {fr: Communautés SNMP restreintes par liste d'accès, en: SNMP communities restricted by access list}
+    pourquoi:
+      fr: >-
+        Tant qu'une communauté existe, une liste d'accès limite les postes qui peuvent s'en servir au seul serveur
+        de supervision.
+      en: >-
+        While a community exists, an access list limits the hosts that can use it to the monitoring server only.
+    references:
+      - {ref: net-cisco-harden-ios, id: "SNMP Community Strings with ACLs"}
+    gravite: moyenne
+    fait: snmp.communautes.sans_acl.nombre
+    quand: {fait: snmp.communautes.definies, op: eq, valeur: true}
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (adapter l'adresse du serveur de supervision)
+            configure terminal
+            ip access-list standard SNMP-SUPERVISION
+             permit 192.0.2.80
+            snmp-server community NOM RO SNMP-SUPERVISION
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            ip access-list SNMP-SUPERVISION
+             permit ip host 192.0.2.80 any
+            snmp-server community NOM ro acl SNMP-SUPERVISION
+            end
+            write memory
+
+  - id: net.snmp_v3_priv
+    objet: switch
+    titre: {fr: Groupes SNMP v3 avec chiffrement (priv), en: SNMP v3 groups with privacy (priv)}
+    pourquoi:
+      fr: Un groupe v3 en « auth » seul authentifie mais laisse les données lisibles ; « priv » les chiffre.
+      en: A v3 group in "auth" only authenticates but leaves data readable; "priv" encrypts it.
+    references:
+      - {ref: net-cis-ios-xe-17, id: "1.5.9"}
+      - {ref: net-stig-ios-xe-ndm, id: "V-220553 (CISC-ND-001140)"}
+      - {ref: net-anssi-commutateur, id: R57}
+    gravite: moyenne
+    fait: snmp.v3.priv
+    quand: {fait: snmp.v3.groupes, op: gt, valeur: 0}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            snmp-server group SUPERVISION v3 priv
+            end
+            write memory
+      etapes:
+        fr: >-
+          Dell OS10 : recréer chaque groupe SNMP v3 au niveau « priv » (commande « snmp-server group » du guide de la
+          version installée), puis vérifier par « show running-configuration snmp ».
+        en: >-
+          Dell OS10: recreate each SNMP v3 group at "priv" level ("snmp-server group" command from the guide of the
+          installed release), then check with "show running-configuration snmp".
+
+  # ------------------------------------------------------------------------------------------------ AAA
+  - id: net.aaa_distant
+    objet: switch
+    titre: {fr: Authentification par un serveur central (TACACS+ / RADIUS), en: Authentication through a central server (TACACS+ / RADIUS)}
+    pourquoi:
+      fr: >-
+        Un serveur central donne des comptes nominatifs, un journal de qui s'est connecté et une révocation en un
+        seul endroit ; les comptes locaux restent réservés au secours.
+      en: >-
+        A central server provides named accounts, a log of who logged in and revocation in one place; local accounts
+        are kept for break-glass use.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220565 (CISC-ND-001370)"}
+      - {ref: net-stig-os10-ndm, id: "V-270643 (OS10-NDM-000930)"}
+      - {ref: net-cis-ios-xe-17, id: "1.1.1"}
+      - {ref: net-nsa-nisg, id: "4.1 Implement centralized servers"}
+      - {ref: net-anssi-commutateur, id: R21}
+    gravite: moyenne
+    fait: aaa.authentification_distante
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (adapter le serveur ; la clé est saisie à la place de CLE_PARTAGEE)
+            configure terminal
+            aaa new-model
+            tacacs server TACACS1
+             address ipv4 192.0.2.50
+             key CLE_PARTAGEE
+            aaa authentication login default group tacacs+ local
+            aaa authorization exec default group tacacs+ local
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            tacacs-server host 192.0.2.50 key CLE_PARTAGEE
+            aaa authentication login default group tacacs+ local
+            end
+            write memory
+      impact:
+        fr: >-
+          Une erreur de méthode (sans « local » en secours) bloque toute connexion si le serveur est injoignable :
+          garder une session ouverte et tester une nouvelle connexion avant de fermer.
+        en: >-
+          A wrong method list (without "local" as fallback) blocks every login if the server is unreachable: keep a
+          session open and test a new login before closing it.
+
+  - id: net.aaa_comptabilite
+    objet: switch
+    titre: {fr: Journal des commandes envoyé au serveur AAA, en: Command accounting sent to the AAA server}
+    pourquoi:
+      fr: Garder hors du switch la trace de chaque commande permet de savoir qui a changé quoi, même après un effacement.
+      en: Keeping a record of every command off the switch shows who changed what, even after a wipe.
+    references:
+      - {ref: net-cisco-harden-ios, id: "TACACS+ Command Accounting"}
+      - {ref: net-anssi-commutateur, id: R51}
+    gravite: basse
+    fait: aaa.comptabilite
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            aaa accounting exec default start-stop group tacacs+
+            aaa accounting commands 15 default start-stop group tacacs+
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            aaa accounting commands all console start-stop logging group tacacs+
+            end
+            write memory
+
+  # ------------------------------------------------------------------------------------------------ journaux, heure
+  - id: net.syslog
+    objet: switch
+    titre: {fr: Journaux envoyés à des serveurs syslog, en: Logs sent to syslog servers}
+    pourquoi:
+      fr: >-
+        Le tampon local du switch est petit et s'efface au redémarrage ; une copie sur des serveurs centraux garde la
+        trace des connexions et des changements.
+      en: >-
+        The switch local buffer is small and cleared at reboot; a copy on central servers keeps the record of logins
+        and changes.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220568 (CISC-ND-001450)"}
+      - {ref: net-stig-os10-ndm, id: "V-269803 (OS10-NDM-000970)"}
+      - {ref: net-cis-ios-xe-17, id: "2.2.4"}
+      - {ref: net-nsa-nisg, id: "6.2 Establish centralized remote log servers"}
+      - {ref: net-anssi-commutateur, id: R49}
+    gravite: moyenne
+    fait: journal.distant.nombre
+    test: {op: ge, valeur: $nombre}
+    parametres:
+      nombre: {type: entier, defaut: 2, min: 1, max: 8, libelle: {fr: Serveurs syslog au moins, en: Minimum syslog servers}}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (adapter les adresses)
+            configure terminal
+            logging host 192.0.2.60
+            logging host 192.0.2.61
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            logging server 192.0.2.60 severity log-notice
+            logging server 192.0.2.61 severity log-notice
+            end
+            write memory
+
+  - id: net.horodatage
+    objet: switch
+    titre: {fr: Journaux horodatés avec date et heure, en: Logs time-stamped with date and time}
+    pourquoi:
+      fr: Des journaux horodatés « depuis le démarrage » ne se recoupent avec aucun autre équipement.
+      en: Logs stamped "since boot" cannot be correlated with any other device.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Configure Log Timestamps"}
+      - {ref: net-anssi-commutateur, id: R47}
+    gravite: basse
+    fait: journal.horodatage
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            service timestamps log datetime msec localtime show-timezone
+            end
+            write memory
+
+  - id: net.ntp_serveurs
+    objet: switch
+    titre: {fr: Au moins deux serveurs NTP, en: At least two NTP servers}
+    pourquoi:
+      fr: >-
+        Une heure juste et redondante est la condition pour recouper les journaux et valider les certificats ; un
+        seul serveur est un point de défaillance.
+      en: >-
+        Accurate, redundant time is required to correlate logs and validate certificates; a single server is a
+        single point of failure.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220549 (CISC-ND-001030)"}
+      - {ref: net-stig-os10-ndm, id: "V-270644 (OS10-NDM-000680)"}
+      - {ref: net-nsa-nisg, id: "6.4 Synchronize clocks"}
+      - {ref: net-anssi-commutateur, id: R45}
+    gravite: moyenne
+    fait: ntp.serveurs.nombre
+    test: {op: ge, valeur: 2}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE et Dell OS10 (adapter les adresses)
+            configure terminal
+            ntp server 192.0.2.70
+            ntp server 192.0.2.71
+            end
+            write memory
+
+  - id: net.ntp_auth
+    objet: switch
+    titre: {fr: NTP authentifié, en: Authenticated NTP}
+    pourquoi:
+      fr: >-
+        Sans authentification, un faux serveur de temps peut décaler l'horloge, fausser les journaux et faire
+        accepter des certificats expirés.
+      en: >-
+        Without authentication, a rogue time server can shift the clock, skew logs and make expired certificates
+        acceptable.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220554 (CISC-ND-001150)"}
+      - {ref: net-stig-os10-ndm, id: "V-269794 (OS10-NDM-000750)"}
+      - {ref: net-cis-ios-xe-17, id: "2.3.1.1"}
+      - {ref: net-cisco-harden-ios, id: "Network Time Protocol"}
+      - {ref: net-anssi-commutateur, id: R46}
+    gravite: moyenne
+    fait: ntp.authentification
+    quand: {fait: ntp.serveurs.nombre, op: gt, valeur: 0}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (la clé est celle du serveur NTP)
+            configure terminal
+            ntp authentication-key 1 hmac-sha2-256 CLE_NTP
+            ntp trusted-key 1
+            ntp authenticate
+            ntp server 192.0.2.70 key 1
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            ntp authentication-key 1 md5 CLE_NTP
+            ntp trusted-key 1
+            ntp authenticate
+            ntp server 192.0.2.70 key 1
+            end
+            write memory
+      impact:
+        fr: >-
+          Une clé différente de celle du serveur arrête la synchronisation : vérifier « show ntp associations » ensuite.
+        en: A key different from the server's stops synchronisation; check "show ntp associations" afterwards.
+
+  - id: net.banniere
+    objet: switch
+    titre: {fr: Bannière d'avertissement avant connexion, en: Warning banner before login}
+    pourquoi:
+      fr: >-
+        Un avertissement d'accès réservé, affiché avant la connexion, est exigé par plusieurs référentiels pour
+        appuyer d'éventuelles poursuites. L'ANSSI conseille au contraire de ne pas en configurer (R23 de sa note sur
+        les commutateurs) : désactiver la règle dans le profil si c'est le choix retenu.
+      en: >-
+        A restricted-access warning shown before login is required by several frameworks to support possible legal
+        action. ANSSI advises the opposite (R23 of its switch note): disable the rule in the profile if that is the
+        chosen policy.
+    references:
+      - {ref: net-stig-ios-xe-ndm, id: "V-220525 (CISC-ND-000160)"}
+      - {ref: net-stig-os10-ndm, id: "V-269772 (OS10-NDM-000130)"}
+      - {ref: net-cis-ios-xe-17, id: "1.3.2"}
+      - {ref: net-nsa-nisg, id: "10.1 Present a notification banner"}
+    gravite: basse
+    fait: banniere.presente
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (le texte est entre les deux caractères %)
+            configure terminal
+            banner login %
+            Acces reserve aux personnes autorisees. Toute connexion est journalisee.
+            %
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            banner login %
+            Acces reserve aux personnes autorisees. Toute connexion est journalisee.
+            %
+            end
+            write memory
+
+  # ------------------------------------------------------------------------------------------------ services, couche 2
+  - id: net.cdp_desactive
+    objet: switch
+    titre: {fr: CDP désactivé, en: CDP disabled}
+    pourquoi:
+      fr: >-
+        CDP annonce à chaque port le modèle, la version logicielle et les adresses du switch : une carte toute faite
+        pour qui se branche.
+      en: >-
+        CDP advertises the switch model, software version and addresses on every port: a ready-made map for anyone
+        plugging in.
+    references:
+      - {ref: net-cis-ios-xe-17, id: "2.1.2"}
+      - {ref: net-nsa-nisg, id: "7.10 Disable discovery protocols on specific interfaces"}
+      - {ref: net-anssi-commutateur, id: R70}
+    gravite: basse
+    fait: cdp.actif
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (ou « no cdp enable » seulement sur les ports d'accès)
+            configure terminal
+            no cdp run
+            end
+            write memory
+      impact:
+        fr: >-
+          Les téléphones IP Cisco qui reçoivent leur VLAN voix par CDP et les outils de cartographie ne voient plus le
+          switch : préférer « no cdp enable » sur les seuls ports d'accès dans ce cas.
+        en: >-
+          Cisco IP phones that learn their voice VLAN through CDP and mapping tools no longer see the switch: prefer
+          "no cdp enable" on access ports only in that case.
+
+  - id: net.ip_source_route
+    objet: switch
+    titre: {fr: Routage par la source refusé, en: Source routing refused}
+    pourquoi:
+      fr: >-
+        Les paquets à routage par la source imposent leur propre chemin et servent à contourner filtres et
+        anti-usurpation.
+      en: >-
+        Source-routed packets impose their own path and are used to bypass filters and anti-spoofing.
+    references:
+      - {ref: net-cisco-harden-ios, id: "Disable IP Source Routing"}
+    gravite: basse
+    fait: ip.source_route
+    quand: {fait: systeme.os, op: eq, valeur: cisco_ios}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE
+            configure terminal
+            no ip source-route
+            end
+            write memory
+
+  - id: net.dhcp_snooping
+    objet: switch
+    titre: {fr: DHCP snooping activé, en: DHCP snooping enabled}
+    pourquoi:
+      fr: >-
+        Sans DHCP snooping, n'importe quel poste peut répondre aux demandes DHCP et se placer en passerelle de ses
+        voisins.
+      en: >-
+        Without DHCP snooping, any host can answer DHCP requests and make itself its neighbours' gateway.
+    references:
+      - {ref: net-stig-ios-xe-l2s, id: "V-220659 (CISC-L2-000130)"}
+      - {ref: net-anssi-commutateur, id: R37}
+    gravite: moyenne
+    fait: dhcp_snooping.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (d'abord « ip dhcp snooping trust » sur les liens vers le serveur DHCP)
+            configure terminal
+            interface GigabitEthernet1/0/48
+             ip dhcp snooping trust
+            exit
+            ip dhcp snooping vlan 10
+            ip dhcp snooping
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10
+            configure terminal
+            interface ethernet 1/1/54
+             ip dhcp snooping trust
+            exit
+            ip dhcp snooping
+            end
+            write memory
+      impact:
+        fr: >-
+          Sans « trust » sur les liens montants vers le serveur DHCP (et l'option 82 réglée selon le relais), les
+          postes ne reçoivent plus d'adresse : tester sur un VLAN pilote.
+        en: >-
+          Without "trust" on uplinks towards the DHCP server (and option 82 set according to the relay), hosts no
+          longer get an address: test on a pilot VLAN.
+
+  - id: net.bpduguard
+    objet: switch
+    titre: {fr: BPDU Guard sur les ports d'accès, en: BPDU Guard on access ports}
+    pourquoi:
+      fr: >-
+        Un switch branché par erreur ou exprès sur une prise d'accès peut prendre le rôle de racine Spanning Tree et
+        détourner le trafic ; BPDU Guard coupe le port dès qu'il reçoit une trame Spanning Tree.
+      en: >-
+        A switch plugged into an access port by mistake or on purpose can become the Spanning Tree root and divert
+        traffic; BPDU Guard shuts the port as soon as it receives a Spanning Tree frame.
+    references:
+      - {ref: net-stig-ios-xe-l2s, id: "V-220656 (CISC-L2-000100)"}
+      - {ref: net-anssi-commutateur, id: R39}
+    gravite: moyenne
+    fait: ports.acces.sans_bpduguard.nombre
+    quand: {fait: ports.acces.nombre, op: gt, valeur: 0}
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - langage: cli
+          texte: |-
+            ! Cisco IOS / IOS-XE (tous les ports en portfast edge)
+            configure terminal
+            spanning-tree portfast edge bpduguard default
+            interface range GigabitEthernet1/0/1 - 46
+             spanning-tree portfast edge
+            end
+            write memory
+        - langage: cli
+          texte: |-
+            ! Dell OS10 (par port d'accès)
+            configure terminal
+            interface ethernet 1/1/1
+             spanning-tree port type edge
+             spanning-tree bpduguard enable
+            end
+            write memory
+      impact:
+        fr: >-
+          Un port qui relie légitimement un autre switch (ou un petit switch de bureau) passe en err-disabled : ne pas
+          l'appliquer aux liens entre switchs.
+        en: >-
+          A port that legitimately connects another switch (or a small desk switch) goes err-disabled: do not apply it
+          to inter-switch links.

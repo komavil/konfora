@@ -1,0 +1,1075 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour VMware vSphere (hôtes ESXi, VM, vCenter), écrites par le projet dans ses propres mots.
+# Les référentiels sont cités par leur seul identifiant de contrôle ; aucun texte n'en est recopié. Les identifiants
+# DISA STIG sont ceux de la colonne « DISA STIG Mapping » du fichier des contrôles du SCG 8 (échantillon recoupé sur
+# stigviewer.com et tenable.com). Étude : docs/etude/vmware.md.
+plateforme: vmware
+version: "2026.12.1"
+objets:
+  esxi_hote: {fr: Hôte ESXi, en: ESXi host}
+  vm_vsphere: {fr: Machine virtuelle vSphere, en: vSphere virtual machine}
+  vcenter: {fr: vCenter Server, en: vCenter Server}
+references:
+  vsphere-scg-8:
+    titre: VMware vSphere Security Configuration & Hardening Guide 8 (fichier des contrôles)
+    editeur: Broadcom (VMware)
+    version: "8.0.3 (803-20260612-01)"
+    url: https://github.com/vmware/vcf-security-and-compliance-guidelines/tree/main/security-configuration-hardening-guide/vsphere/8.0
+    licence: >-
+      Licence logicielle de CA, Inc. (Broadcom) : utilisation, copie, modification et diffusion accordées pour un
+      usage en lien avec les produits CA, Inc. ; konfora n'en cite que les identifiants
+  disa-stig-esxi-8:
+    titre: VMware vSphere 8.0 ESXi Security Technical Implementation Guide
+    editeur: DISA
+    version: "V2"
+    url: https://public.cyber.mil/stigs/downloads/
+    licence: publication du gouvernement des États-Unis (DISA), diffusion publique
+  disa-stig-vm-8:
+    titre: VMware vSphere 8.0 Virtual Machine Security Technical Implementation Guide
+    editeur: DISA
+    version: "V2"
+    url: https://public.cyber.mil/stigs/downloads/
+    licence: publication du gouvernement des États-Unis (DISA), diffusion publique
+  disa-stig-vcsa-8:
+    titre: VMware vSphere 8.0 vCenter Security Technical Implementation Guide
+    editeur: DISA
+    version: "V2"
+    url: https://public.cyber.mil/stigs/downloads/
+    licence: publication du gouvernement des États-Unis (DISA), diffusion publique
+
+regles:
+  # ------------------------------------------------------------------------------------------------ hôtes ESXi
+  - id: vmw.esxi.ssh_desactive
+    objet: esxi_hote
+    titre: {fr: Service SSH arrêté et en démarrage manuel, en: SSH service stopped and set to manual start}
+    pourquoi:
+      fr: >-
+        SSH donne un shell root sur l'hyperviseur, hors du contrôle de vCenter et des rôles : il ne doit être ouvert
+        que le temps d'un dépannage, puis refermé.
+      en: >-
+        SSH gives a root shell on the hypervisor, outside vCenter roles and control: open it only for
+        troubleshooting, then close it again.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.deactivate-ssh}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000193}
+    gravite: haute
+    fait: service.TSM-SSH.desactive
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: esxi.service
+      params: {service: TSM-SSH}
+      commandes:
+        - {langage: powershell, texte: "Get-VMHost -Name {nom} | Get-VMHostService | Where-Object Key -eq 'TSM-SSH' | Set-VMHostService -Policy Off | Stop-VMHostService -Confirm:$false"}
+      impact:
+        fr: Les sessions SSH ouvertes sur l'hôte sont coupées ; les outils qui s'y connectent en SSH échoueront.
+        en: Open SSH sessions to the host are dropped; tools that connect to it over SSH will fail.
+
+  - id: vmw.esxi.shell_desactive
+    objet: esxi_hote
+    titre: {fr: Shell ESXi arrêté et en démarrage manuel, en: ESXi Shell stopped and set to manual start}
+    pourquoi:
+      fr: >-
+        Le shell local (console DCUI) permet les mêmes commandes root que SSH à qui a accès à la console physique ou
+        à la carte de gestion : à garder fermé hors dépannage.
+      en: >-
+        The local shell (DCUI console) allows the same root commands as SSH to anyone with physical or out-of-band
+        console access: keep it closed outside troubleshooting.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.deactivate-shell}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000194}
+    gravite: haute
+    fait: service.TSM.desactive
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: esxi.service
+      params: {service: TSM}
+      commandes:
+        - {langage: powershell, texte: "Get-VMHost -Name {nom} | Get-VMHostService | Where-Object Key -eq 'TSM' | Set-VMHostService -Policy Off | Stop-VMHostService -Confirm:$false"}
+
+  - id: vmw.esxi.slp_desactive
+    objet: esxi_hote
+    titre: {fr: Service SLP arrêté, en: SLP service stopped}
+    pourquoi:
+      fr: >-
+        Le service de découverte SLP n'est presque jamais utile et a servi de porte d'entrée à des campagnes de
+        rançongiciels visant ESXi : il doit rester arrêté.
+      en: >-
+        The SLP discovery service is almost never needed and has been an entry point for ransomware campaigns against
+        ESXi: keep it stopped.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.deactivate-slp}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000231}
+    gravite: haute
+    fait: service.slpd.desactive
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: esxi.service
+      params: {service: slpd}
+      commandes:
+        - {langage: esxcli, texte: "esxcli network firewall ruleset set -r CIMSLP -e 0"}
+        - {langage: powershell, texte: "Get-VMHost -Name {nom} | Get-VMHostService | Where-Object Key -eq 'slpd' | Set-VMHostService -Policy Off | Stop-VMHostService -Confirm:$false"}
+
+  - id: vmw.esxi.snmp_desactive
+    objet: esxi_hote
+    titre: {fr: Agent SNMP arrêté s'il ne sert pas, en: SNMP agent stopped when unused}
+    pourquoi:
+      fr: >-
+        Un agent SNMP en marche expose l'inventaire de l'hôte et, en v1/v2c, une communauté transmise en clair ;
+        s'il n'est pas utilisé par la supervision, il doit être arrêté.
+      en: >-
+        A running SNMP agent exposes host inventory and, with v1/v2c, a community sent in clear text; if monitoring
+        does not use it, stop it.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.deactivate-snmp}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000212}
+    gravite: moyenne
+    fait: service.snmpd.desactive
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: esxi.service
+      params: {service: snmpd}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system snmp set --enable false"}
+      impact:
+        fr: Une supervision qui interroge l'hôte en SNMP ne recevra plus de réponse.
+        en: Monitoring that polls the host over SNMP will no longer get answers.
+
+  - id: vmw.esxi.cim_desactive
+    objet: esxi_hote
+    titre: {fr: Service CIM arrêté s'il ne sert pas, en: CIM service stopped when unused}
+    pourquoi:
+      fr: >-
+        Le serveur CIM (sfcbd) sert aux outils matériels tiers ; inutilisé, il ajoute un service réseau et une
+        surface d'attaque sans contrepartie.
+      en: >-
+        The CIM server (sfcbd) serves third-party hardware tools; when unused it adds a network service and attack
+        surface for nothing.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.deactivate-cim}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000228}
+    gravite: moyenne
+    fait: service.sfcbd-watchdog.desactive
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: esxi.service
+      params: {service: sfcbd-watchdog}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system wbem set --enable false"}
+      impact:
+        fr: L'état matériel remonté par certains outils constructeur (CIM) ne sera plus disponible.
+        en: Hardware health reported by some vendor tools (CIM) will no longer be available.
+
+  - id: vmw.esxi.shell_delai
+    objet: esxi_hote
+    titre: {fr: Fermeture automatique de SSH et du shell, en: Automatic closing of SSH and the shell}
+    pourquoi:
+      fr: >-
+        Un SSH ou un shell oublié après un dépannage reste ouvert indéfiniment ; un délai le referme seul (les
+        sessions déjà ouvertes ne sont pas coupées).
+      en: >-
+        SSH or a shell left on after troubleshooting stays open forever; a timeout closes it automatically (sessions
+        already open are not cut).
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.shell-timeout}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000195}
+    gravite: moyenne
+    fait: avance.UserVars.ESXiShellTimeOut
+    test: {op: between, valeur: [1, $delai]}
+    parametres:
+      delai: {type: entier, defaut: 600, min: 1, max: 86400, libelle: {fr: Délai maximal (s), en: Maximum timeout (s)}}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: UserVars.ESXiShellTimeOut, valeur: $delai}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /UserVars/ESXiShellTimeOut -i {delai}"}
+
+  - id: vmw.esxi.shell_inactivite
+    objet: esxi_hote
+    titre: {fr: Déconnexion des sessions shell inactives, en: Idle shell sessions logged out}
+    pourquoi:
+      fr: >-
+        Une session shell ou SSH laissée ouverte sur un poste sans surveillance peut être reprise par un tiers ; elle
+        doit se fermer après une période d'inactivité.
+      en: >-
+        A shell or SSH session left open on an unattended workstation can be taken over; it must close after a
+        period of inactivity.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.shell-interactive-timeout}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000068}
+    gravite: moyenne
+    fait: avance.UserVars.ESXiShellInteractiveTimeOut
+    test: {op: between, valeur: [1, $delai]}
+    parametres:
+      delai: {type: entier, defaut: 900, min: 1, max: 86400, libelle: {fr: Inactivité maximale (s), en: Maximum idle time (s)}}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: UserVars.ESXiShellInteractiveTimeOut, valeur: $delai}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /UserVars/ESXiShellInteractiveTimeOut -i {delai}"}
+
+  - id: vmw.esxi.client_delai
+    objet: esxi_hote
+    titre: {fr: Déconnexion du Host Client inactif, en: Idle Host Client sessions logged out}
+    pourquoi:
+      fr: >-
+        L'interface web de l'hôte garde la session ouverte tant qu'aucun délai n'est fixé ; un navigateur oublié
+        devient un accès administrateur pour qui passe.
+      en: >-
+        The host web interface keeps the session open unless a timeout is set; a forgotten browser becomes an
+        administrator access for anyone passing by.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.host-client-session-timeout}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000010}
+    gravite: basse
+    fait: avance.UserVars.HostClientSessionTimeout
+    test: {op: between, valeur: [1, $delai]}
+    parametres:
+      delai: {type: entier, defaut: 900, min: 1, max: 86400, libelle: {fr: Inactivité maximale (s), en: Maximum idle time (s)}}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: UserVars.HostClientSessionTimeout, valeur: $delai}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /UserVars/HostClientSessionTimeout -i {delai}"}
+
+  - id: vmw.esxi.mob_desactive
+    objet: esxi_hote
+    titre: {fr: Navigateur d'objets (MOB) désactivé, en: Managed Object Browser (MOB) disabled}
+    pourquoi:
+      fr: >-
+        Le MOB est un outil de développement qui permet de lire et de modifier la configuration de l'hôte par le
+        navigateur ; il n'a pas sa place en production.
+      en: >-
+        The MOB is a developer tool that reads and changes host configuration from a browser; it has no place in
+        production.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.deactivate-mob}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000047}
+    gravite: haute
+    fait: avance.Config.HostAgent.plugins.solo.enableMob
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: Config.HostAgent.plugins.solo.enableMob, valeur: false}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /Config/HostAgent/plugins/solo/enableMob --int-value 0"}
+
+  - id: vmw.esxi.verrouillage_echecs
+    objet: esxi_hote
+    titre: {fr: Compte verrouillé après des échecs de connexion, en: Account locked after failed logins}
+    pourquoi:
+      fr: >-
+        Sans limite d'échecs, un mot de passe peut être deviné par essais répétés ; le verrouillage temporaire du
+        compte les ralentit.
+      en: >-
+        Without a failure limit a password can be guessed by repeated attempts; temporary account lockout slows
+        them down.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.account-lockout}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000005}
+    gravite: moyenne
+    fait: avance.Security.AccountLockFailures
+    test: {op: between, valeur: [1, $echecs]}
+    parametres:
+      echecs: {type: entier, defaut: 5, min: 1, max: 10, libelle: {fr: Échecs avant verrouillage, en: Failures before lockout}}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: Security.AccountLockFailures, valeur: $echecs}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /Security/AccountLockFailures -i {echecs}"}
+
+  - id: vmw.esxi.mdp_qualite
+    objet: esxi_hote
+    titre: {fr: Mots de passe locaux d'au moins 15 caractères, en: Local passwords at least 15 characters}
+    pourquoi:
+      fr: >-
+        La politique pam_passwdqc de l'hôte fixe la longueur minimale des mots de passe des comptes locaux (dont
+        root) ; une longueur de 15 caractères ou plus résiste aux attaques par dictionnaire et par force brute.
+      en: >-
+        The host pam_passwdqc policy sets the minimum length of local account passwords (root included); 15
+        characters or more resists dictionary and brute-force attacks.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.account-password-policies}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000035}
+    gravite: moyenne
+    fait: avance.Security.PasswordQualityControl
+    test: {op: regex, valeur: "min=disabled,disabled,disabled,disabled,(1[5-9]|[2-9][0-9])\\b"}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: Security.PasswordQualityControl, valeur: "similar=deny retry=3 min=disabled,disabled,disabled,disabled,15 max=64"}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /Security/PasswordQualityControl -s 'similar=deny retry=3 min=disabled,disabled,disabled,disabled,15 max=64'"}
+      impact:
+        fr: S'applique aux prochains changements de mot de passe ; les mots de passe actuels restent valables.
+        en: Applies to future password changes; current passwords remain valid.
+
+  - id: vmw.esxi.syslog_distant
+    objet: esxi_hote
+    titre: {fr: Journaux envoyés à un serveur syslog, en: Logs sent to a syslog server}
+    pourquoi:
+      fr: >-
+        Les journaux d'ESXi sont gardés en mémoire ou sur un petit espace local et perdus au redémarrage ou effacés
+        par un attaquant ; une copie sur un serveur distant permet l'enquête.
+      en: >-
+        ESXi logs live in memory or on small local storage and are lost at reboot or wiped by an attacker; a copy
+        on a remote server makes investigation possible.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.logs-remote}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000114}
+    gravite: haute
+    fait: avance.Syslog.global.logHost
+    test: {op: not_empty}
+    parametres:
+      serveur: {type: texte, defaut: "tls://syslog.example.org:6514", libelle: {fr: Serveur syslog, en: Syslog server}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: esxcli, texte: "esxcli system syslog config set --loghost={serveur}"}
+        - {langage: esxcli, texte: "esxcli system syslog reload"}
+
+  - id: vmw.esxi.syslog_x509
+    objet: esxi_hote
+    titre: {fr: Certificat du serveur syslog vérifié strictement, en: Syslog server certificate strictly verified}
+    pourquoi:
+      fr: >-
+        Avec un transport TLS, la vérification stricte X.509 du certificat du serveur de journaux empêche un tiers de
+        se faire passer pour lui et de recevoir ou d'absorber les journaux.
+      en: >-
+        With TLS transport, strict X.509 checking of the log server certificate prevents a third party from
+        impersonating it and receiving or swallowing the logs.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.logs-remote-tls-x509}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000234}
+    gravite: moyenne
+    fait: avance.Syslog.global.certificate.strictX509Compliance
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: Syslog.global.certificate.strictX509Compliance, valeur: true}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system syslog config set --x509-strict=true"}
+        - {langage: esxcli, texte: "esxcli system syslog reload"}
+
+  - id: vmw.esxi.audit_distant
+    objet: esxi_hote
+    titre: {fr: Journal d'audit transmis au serveur syslog, en: Audit records forwarded to the syslog server}
+    pourquoi:
+      fr: >-
+        Le journal d'audit d'ESXi trace les actions sensibles (connexions, changements de configuration) ; transmis
+        au serveur distant, il échappe à un effacement local.
+      en: >-
+        The ESXi audit log records sensitive actions (logins, configuration changes); forwarded to the remote server
+        it escapes local deletion.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.logs-audit-remote}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000233}
+    gravite: moyenne
+    fait: avance.Syslog.global.auditRecord.remoteEnable
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: esxcli, texte: "esxcli system auditrecords local enable"}
+        - {langage: esxcli, texte: "esxcli system auditrecords remote enable"}
+        - {langage: esxcli, texte: "esxcli system syslog reload"}
+
+  - id: vmw.esxi.exec_installes
+    objet: esxi_hote
+    titre: {fr: Seuls les binaires installés peuvent s'exécuter, en: Only installed binaries may run}
+    pourquoi:
+      fr: >-
+        Ce réglage interdit l'exécution de tout programme qui ne provient pas d'un paquet VIB installé : un outil
+        déposé par un attaquant (chiffreur, porte dérobée) ne peut pas être lancé.
+      en: >-
+        This setting blocks any program that does not come from an installed VIB package: a tool dropped by an
+        attacker (encryptor, backdoor) cannot run.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.vib-trusted-binaries}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000244}
+    gravite: haute
+    fait: avance.VMkernel.Boot.execInstalledOnly
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings kernel set -s execinstalledonly -v TRUE"}
+      impact:
+        fr: >-
+          Pris en compte au prochain redémarrage ; un script ou outil tiers copié à la main sur l'hôte cessera de
+          fonctionner : vérifier les agents installés hors VIB avant.
+        en: >-
+          Takes effect at next reboot; any third-party script or tool copied by hand onto the host stops working:
+          check for agents installed outside VIBs first.
+      redemarrage: true
+
+  - id: vmw.esxi.niveau_acceptation
+    objet: esxi_hote
+    titre: {fr: Paquets logiciels signés uniquement, en: Signed software packages only}
+    pourquoi:
+      fr: >-
+        Le niveau « community » accepte des VIB non signés par VMware ni par un partenaire : n'importe quel code peut
+        alors être installé dans l'hyperviseur.
+      en: >-
+        The "community" level accepts VIBs signed by neither VMware nor a partner, so any code can be installed into
+        the hypervisor.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.vib-acceptance-level-supported}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000133}
+    gravite: haute
+    fait: logiciel.niveau_acceptation
+    test: {op: in, valeur: [partner, vmware_accepted, vmware_certified]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: esxcli, texte: "esxcli software acceptance set --level=PartnerSupported"}
+      impact:
+        fr: >-
+          Refusé tant qu'un VIB de niveau community est installé : il faut d'abord le retirer ou le remplacer.
+        en: >-
+          Refused while a community-level VIB is installed: remove or replace it first.
+
+  - id: vmw.esxi.verrouillage
+    objet: esxi_hote
+    titre: {fr: Mode verrouillage activé, en: Lockdown mode enabled}
+    pourquoi:
+      fr: >-
+        En mode verrouillage, l'hôte ne s'administre plus que par vCenter : les connexions directes (Host Client,
+        API) sont refusées, sauf pour les comptes d'exception déclarés.
+      en: >-
+        In lockdown mode the host is managed only through vCenter: direct logins (Host Client, API) are refused
+        except for declared exception users.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.lockdown-mode}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000008}
+    gravite: haute
+    fait: verrouillage.mode
+    test: {op: in, valeur: [lockdownNormal, lockdownStrict]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "(Get-View (Get-VMHost -Name {nom} | Get-View).ConfigManager.HostAccessManager).ChangeLockdownMode('lockdownNormal')"}
+      impact:
+        fr: >-
+          Les outils qui se connectent directement à l'hôte (sauvegarde, supervision, konfora en cible ESXi) sont
+          refusés s'ils ne figurent pas dans les utilisateurs d'exception ; garder un accès vCenter fonctionnel.
+        en: >-
+          Tools that connect directly to the host (backup, monitoring, konfora targeting the ESXi) are refused unless
+          listed as exception users; keep a working vCenter access.
+
+  - id: vmw.esxi.ntp_serveurs
+    objet: esxi_hote
+    titre: {fr: Serveurs de temps configurés, en: Time servers configured}
+    pourquoi:
+      fr: >-
+        Une heure juste est nécessaire pour corréler les journaux, valider les certificats et l'authentification
+        Kerberos ; sans source de temps, l'horloge de l'hôte dérive.
+      en: >-
+        Accurate time is needed to correlate logs and validate certificates and Kerberos authentication; without a
+        time source the host clock drifts.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.timekeeping-sources}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000124}
+    gravite: moyenne
+    fait: ntp.nombre
+    test: {op: ge, valeur: $minimum}
+    parametres:
+      minimum: {type: entier, defaut: 1, min: 1, max: 10, libelle: {fr: Nombre minimal de serveurs, en: Minimum number of servers}}
+      serveur: {type: texte, defaut: "ntp.example.org", libelle: {fr: Serveur de temps, en: Time server}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VMHost -Name {nom} | Add-VMHostNtpServer -NtpServer {serveur}"}
+
+  - id: vmw.esxi.ntp_service
+    objet: esxi_hote
+    titre: {fr: Service NTP en marche, en: NTP service running}
+    pourquoi:
+      fr: >-
+        Des serveurs de temps déclarés ne servent à rien si le service NTP est arrêté (sauf si l'hôte utilise PTP à
+        la place).
+      en: >-
+        Declared time servers are useless while the NTP service is stopped (unless the host uses PTP instead).
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.timekeeping-services}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000124}
+    gravite: moyenne
+    fait: service.ntpd.en_marche
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VMHost -Name {nom} | Get-VMHostService | Where-Object Key -eq 'ntpd' | Set-VMHostService -Policy On | Start-VMHostService"}
+
+  - id: vmw.esxi.pare_feu_entrant
+    objet: esxi_hote
+    titre: {fr: Trafic entrant bloqué par défaut, en: Incoming traffic blocked by default}
+    pourquoi:
+      fr: >-
+        La politique par défaut du pare-feu d'ESXi doit refuser tout trafic entrant qui n'est pas ouvert par un jeu
+        de règles explicite.
+      en: >-
+        The ESXi firewall default policy must refuse any incoming traffic not opened by an explicit ruleset.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.firewall-incoming-default}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000214}
+    gravite: haute
+    fait: pare_feu.entrant_bloque
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: esxcli, texte: "esxcli network firewall set --default-action false"}
+
+  - id: vmw.esxi.pare_feu_restreint
+    objet: esxi_hote
+    titre: {fr: Services ouverts seulement aux réseaux d'administration, en: Services open only to management networks}
+    pourquoi:
+      fr: >-
+        Un jeu de règles actif ouvert à toutes les adresses laisse joindre le service (SSH, interface, CIM…) depuis
+        n'importe quel réseau ; il faut le limiter aux réseaux d'infrastructure et d'administration.
+      en: >-
+        An enabled ruleset open to every address lets any network reach the service (SSH, web interface, CIM…);
+        restrict it to infrastructure and management networks.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.firewall-restrict-access}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000239}
+    gravite: moyenne
+    fait: pare_feu.regles_ouvertes_a_tous
+    test: {op: subset, valeur: $autorisees}
+    parametres:
+      autorisees: {type: liste, defaut: [], libelle: {fr: Jeux de règles admis ouverts à tous, en: Rulesets allowed open to all}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Pour chaque jeu de règles listé : esxcli network firewall ruleset set --ruleset-id=<jeu> --allowed-all=false
+          puis esxcli network firewall ruleset allowedip add --ruleset-id=<jeu> --ip-address=<réseau d'administration>.
+        en: >-
+          For each listed ruleset: esxcli network firewall ruleset set --ruleset-id=<ruleset> --allowed-all=false then
+          esxcli network firewall ruleset allowedip add --ruleset-id=<ruleset> --ip-address=<management network>.
+      impact:
+        fr: Un poste ou un outil hors des réseaux autorisés perd l'accès au service concerné (y compris konfora).
+        en: Workstations or tools outside the allowed networks lose access to the service (konfora included).
+
+  - id: vmw.esxi.demarrage_securise
+    objet: esxi_hote
+    titre: {fr: Démarrage sécurisé UEFI actif, en: UEFI Secure Boot enabled}
+    pourquoi:
+      fr: >-
+        Le démarrage sécurisé vérifie la signature du chargeur, du noyau et des VIB au démarrage : un hyperviseur
+        modifié hors ligne ne démarre pas.
+      en: >-
+        Secure Boot checks the signature of the boot loader, kernel and VIBs at startup: a hypervisor tampered with
+        offline does not boot.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.secureboot}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000094}
+    gravite: moyenne
+    fait: demarrage_securise.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Vérifier d'abord la compatibilité (/usr/lib/vmware/secureboot/bin/secureBoot.py -c sur l'hôte), puis activer
+          le démarrage sécurisé UEFI dans le micrologiciel du serveur (BIOS, iDRAC, iLO, XCC) et redémarrer.
+        en: >-
+          First check compatibility (/usr/lib/vmware/secureboot/bin/secureBoot.py -c on the host), then enable UEFI
+          Secure Boot in the server firmware (BIOS, iDRAC, iLO, XCC) and reboot.
+      redemarrage: true
+
+  - id: vmw.esxi.version_supportee
+    objet: esxi_hote
+    titre: {fr: Version d'ESXi à jour, en: Up-to-date ESXi version}
+    pourquoi:
+      fr: >-
+        Les guides de durcissement supposent une version maintenue et corrigée ; une version ancienne garde des
+        failles publiées.
+      en: >-
+        Hardening guides assume a supported, patched release; an old release keeps published vulnerabilities.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.updates}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000221}
+    gravite: basse
+    fait: version
+    test: {op: regex, valeur: "^(8\\.0\\.[3-9]|8\\.[1-9]|9\\.)"}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Mettre l'hôte à jour par vSphere Lifecycle Manager (image du cluster) ou esxcli software profile update.
+        en: Update the host with vSphere Lifecycle Manager (cluster image) or esxcli software profile update.
+      redemarrage: true
+
+  - id: vmw.esxi.dvfilter
+    objet: esxi_hote
+    titre: {fr: API dvFilter fermée si inutilisée, en: dvFilter API closed when unused}
+    pourquoi:
+      fr: >-
+        L'adresse de liaison dvFilter ouvre une interface d'inspection réseau aux appliances de sécurité ; sans
+        appliance de ce type, elle doit rester vide.
+      en: >-
+        The dvFilter bind address opens a network introspection interface to security appliances; without such an
+        appliance it must stay empty.
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.network-dvfilter}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000219}
+    gravite: moyenne
+    fait: avance.Net.DVFilterBindIpAddress
+    test: {op: empty}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: Net.DVFilterBindIpAddress, valeur: ""}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /Net/DVFilterBindIpAddress -d"}
+
+  - id: vmw.esxi.tps_sel
+    objet: esxi_hote
+    titre: {fr: Partage de pages limité à chaque VM, en: Page sharing limited to each VM}
+    pourquoi:
+      fr: >-
+        Le partage de pages mémoire entre VM a permis des attaques par canal auxiliaire ; avec la valeur 2, le partage
+        ne se fait qu'à l'intérieur d'une même VM (ou entre VM qui partagent volontairement le même sel).
+      en: >-
+        Sharing memory pages between VMs has enabled side-channel attacks; with value 2, sharing happens only within
+        one VM (or between VMs deliberately given the same salt).
+    references:
+      - {ref: vsphere-scg-8, id: esxi-8.transparent-page-sharing}
+      - {ref: disa-stig-esxi-8, id: ESXI-80-000213}
+    gravite: basse
+    fait: avance.Mem.ShareForceSalting
+    test: {op: eq, valeur: 2}
+    correction:
+      mode: api
+      action: esxi.option
+      params: {cle: Mem.ShareForceSalting, valeur: 2}
+      commandes:
+        - {langage: esxcli, texte: "esxcli system settings advanced set -o /Mem/ShareForceSalting -i 2"}
+
+  # ------------------------------------------------------------------------------------------------ VM
+  - id: vmw.vm.copie_console
+    objet: vm_vsphere
+    titre: {fr: Copier depuis la console désactivé, en: Console copy disabled}
+    pourquoi:
+      fr: >-
+        Le presse-papiers partagé entre la console et la VM permet de faire sortir des données de l'invité par la
+        console distante.
+      en: >-
+        A clipboard shared between the console and the VM lets data leave the guest through the remote console.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.deactivate-console-copy}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000189}
+    gravite: moyenne
+    fait: extra.isolation.tools.copy.disable
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: in, valeur: ["true", null]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VM -Name {nom} | Get-AdvancedSetting -Name isolation.tools.copy.disable | Remove-AdvancedSetting -Confirm:$false"}
+      impact:
+        fr: Pris en compte au prochain arrêt complet puis démarrage de la VM.
+        en: Takes effect after the VM is next fully powered off and on.
+
+  - id: vmw.vm.coller_console
+    objet: vm_vsphere
+    titre: {fr: Coller dans la console désactivé, en: Console paste disabled}
+    pourquoi:
+      fr: >-
+        Coller par la console fait entrer dans l'invité des données qui contournent les contrôles réseau.
+      en: >-
+        Pasting through the console brings data into the guest, bypassing network controls.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.deactivate-console-paste}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000192}
+    gravite: moyenne
+    fait: extra.isolation.tools.paste.disable
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: in, valeur: ["true", null]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VM -Name {nom} | Get-AdvancedSetting -Name isolation.tools.paste.disable | Remove-AdvancedSetting -Confirm:$false"}
+      impact:
+        fr: Pris en compte au prochain arrêt complet puis démarrage de la VM.
+        en: Takes effect after the VM is next fully powered off and on.
+
+  - id: vmw.vm.glisser_deposer
+    objet: vm_vsphere
+    titre: {fr: Glisser-déposer par la console désactivé, en: Console drag and drop disabled}
+    pourquoi:
+      fr: >-
+        Le glisser-déposer copie des fichiers entre le poste de l'administrateur et l'invité sans passer par les
+        contrôles réseau.
+      en: >-
+        Drag and drop copies files between the administrator's workstation and the guest, bypassing network
+        controls.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.isolation-tools-dnd-deactivate}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000191}
+    gravite: moyenne
+    fait: extra.isolation.tools.dnd.disable
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: in, valeur: ["true", null]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VM -Name {nom} | Get-AdvancedSetting -Name isolation.tools.dnd.disable | Remove-AdvancedSetting -Confirm:$false"}
+
+  - id: vmw.vm.peripheriques_connectables
+    objet: vm_vsphere
+    titre: {fr: Connexion de périphériques par l'invité interdite, en: Guest-initiated device connection blocked}
+    pourquoi:
+      fr: >-
+        Sans ce réglage, un utilisateur de l'invité peut connecter ou déconnecter des périphériques (lecteur, carte
+        réseau) depuis la VM elle-même.
+      en: >-
+        Without this setting a guest user can connect or disconnect devices (drive, network card) from inside the
+        VM.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.isolation-device-connectable-deactivate}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000197}
+    gravite: moyenne
+    fait: extra.isolation.device.connectable.disable
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: in, valeur: ["true", null]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VM -Name {nom} | Get-AdvancedSetting -Name isolation.device.connectable.disable | Remove-AdvancedSetting -Confirm:$false"}
+
+  - id: vmw.vm.console_unique
+    objet: vm_vsphere
+    titre: {fr: Une seule connexion de console à la fois, en: One console connection at a time}
+    pourquoi:
+      fr: >-
+        Plusieurs consoles simultanées permettent à un second utilisateur d'observer ou de reprendre la session d'un
+        administrateur.
+      en: >-
+        Several simultaneous consoles let a second user watch or take over an administrator's session.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.limit-console-connections}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000195}
+    gravite: moyenne
+    fait: extra.RemoteDisplay.maxConnections
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: eq, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VM -Name {nom} | New-AdvancedSetting -Name RemoteDisplay.maxConnections -Value 1 -Force -Confirm:$false"}
+
+  - id: vmw.vm.info_hote
+    objet: vm_vsphere
+    titre: {fr: Informations de l'hôte cachées à l'invité, en: Host information hidden from the guest}
+    pourquoi:
+      fr: >-
+        Laisser l'invité lire les informations de performance de l'hôte aide un attaquant à préparer une attaque
+        visant l'hyperviseur.
+      en: >-
+        Letting the guest read host performance information helps an attacker prepare an attack against the
+        hypervisor.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.restrict-host-info}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000198}
+    gravite: moyenne
+    fait: extra.tools.guestlib.enableHostInfo
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: in, valeur: ["false", null]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VM -Name {nom} | Get-AdvancedSetting -Name tools.guestlib.enableHostInfo | Remove-AdvancedSetting -Confirm:$false"}
+
+  - id: vmw.vm.dvfilter
+    objet: vm_vsphere
+    titre: {fr: Aucun filtre dvFilter inconnu sur la VM, en: No unknown dvFilter on the VM}
+    pourquoi:
+      fr: >-
+        Un filtre dvFilter attaché à une carte réseau fait passer le trafic de la VM par un module d'inspection ;
+        un filtre que personne n'a voulu est une écoute.
+      en: >-
+        A dvFilter attached to a network card routes the VM traffic through an inspection module; a filter nobody
+        intended is an eavesdropper.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.dvfilter}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000200}
+    gravite: moyenne
+    fait: extra.filtres_dvfilter
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: subset, valeur: $autorises}
+    parametres:
+      autorises: {type: liste, defaut: [], libelle: {fr: Filtres admis (clés extraConfig), en: Allowed filters (extraConfig keys)}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Vérifier l'origine de chaque filtre listé puis retirer ceux qui ne sont pas voulus (Get-AdvancedSetting puis Remove-AdvancedSetting), VM éteinte.
+        en: Check where each listed filter comes from, then remove unwanted ones (Get-AdvancedSetting then Remove-AdvancedSetting) with the VM powered off.
+
+  - id: vmw.vm.peripheriques_superflus
+    objet: vm_vsphere
+    titre: {fr: Aucun périphérique virtuel superflu, en: No unnecessary virtual devices}
+    pourquoi:
+      fr: >-
+        Lecteur de disquette, ports série ou parallèle, contrôleurs USB, carte son ou CD-ROM inutiles ajoutent du code
+        émulé exposé à l'invité et des chemins d'échange de données.
+      en: >-
+        Unneeded floppy, serial or parallel ports, USB controllers, sound card or CD-ROM add emulated code exposed to
+        the guest and data exchange paths.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.remove-unnecessary-devices}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000209}
+    gravite: basse
+    fait: peripheriques.superflus
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: subset, valeur: $admis}
+    parametres:
+      admis: {type: liste, defaut: [], libelle: {fr: Types de périphériques admis, en: Allowed device types}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Retirer les périphériques listés dans la configuration de la VM (vSphere Client, Modifier les paramètres), VM éteinte pour certains.
+        en: Remove the listed devices in the VM settings (vSphere Client, Edit Settings); some need the VM powered off.
+
+  - id: vmw.vm.passthrough
+    objet: vm_vsphere
+    titre: {fr: Pas de périphérique PCI en accès direct non justifié, en: No unjustified PCI passthrough device}
+    pourquoi:
+      fr: >-
+        Un périphérique PCI confié directement à la VM (DirectPath) lui donne un accès matériel qui échappe en
+        partie à l'isolation de l'hyperviseur.
+      en: >-
+        A PCI device handed directly to the VM (DirectPath) gives it hardware access that partly escapes hypervisor
+        isolation.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.pci-passthrough}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000214}
+    gravite: basse
+    fait: peripheriques.passthrough
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Vérifier que l'accès direct est voulu (GPU, carte dédiée) ; sinon retirer le périphérique PCI de la VM.
+        en: Check that passthrough is intended (GPU, dedicated card); otherwise remove the PCI device from the VM.
+
+  - id: vmw.vm.demarrage_securise
+    objet: vm_vsphere
+    titre: {fr: Démarrage sécurisé de la VM actif, en: VM Secure Boot enabled}
+    pourquoi:
+      fr: >-
+        Pour une VM en UEFI, le démarrage sécurisé refuse un chargeur ou un noyau non signé, ce qui bloque les
+        bootkits.
+      en: >-
+        For a UEFI VM, Secure Boot refuses an unsigned loader or kernel, which blocks bootkits.
+    references:
+      - {ref: vsphere-scg-8, id: guest-8.secure-boot}
+    gravite: moyenne
+    fait: demarrage_securise.actif
+    quand:
+      - {fait: vm.geree_par, op: empty}
+      - {fait: micrologiciel, op: eq, valeur: efi}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: VM éteinte, vSphere Client > Modifier les paramètres > Options VM > Options de démarrage > Démarrage sécurisé.
+        en: With the VM powered off, vSphere Client > Edit Settings > VM Options > Boot Options > Secure Boot.
+      redemarrage: true
+
+  - id: vmw.vm.version_materiel
+    objet: vm_vsphere
+    titre: {fr: Version matérielle virtuelle récente, en: Recent virtual hardware version}
+    pourquoi:
+      fr: >-
+        Les versions matérielles récentes apportent les protections attendues par le guide (TPM virtuel, démarrage
+        sécurisé, atténuations matérielles).
+      en: >-
+        Recent hardware versions bring the protections the guide expects (virtual TPM, Secure Boot, hardware
+        mitigations).
+    references:
+      - {ref: vsphere-scg-8, id: guest-8.virtual-hardware}
+    gravite: basse
+    fait: materiel.version_num
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: ge, valeur: $minimum}
+    parametres:
+      minimum: {type: entier, defaut: 17, min: 4, max: 30, libelle: {fr: Version minimale (vmx-), en: Minimum version (vmx-)}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VM -Name {nom} | Set-VM -HardwareVersion vmx-{minimum} -Confirm:$false"}
+      impact:
+        fr: VM éteinte ; prendre un instantané avant, l'opération ne se défait pas.
+        en: VM must be powered off; take a snapshot first, the change cannot be undone.
+
+  - id: vmw.vm.vmotion_chiffre
+    objet: vm_vsphere
+    titre: {fr: vMotion chiffré obligatoire, en: Encrypted vMotion required}
+    pourquoi:
+      fr: >-
+        En mode « opportuniste », la mémoire de la VM peut traverser le réseau de migration en clair si l'un des
+        hôtes ne chiffre pas.
+      en: >-
+        In "opportunistic" mode, VM memory may cross the migration network in clear text if one of the hosts does
+        not encrypt.
+    references:
+      - {ref: vsphere-scg-8, id: vm-8.vmotion-encrypted}
+      - {ref: disa-stig-vm-8, id: VMCH-80-000203}
+    gravite: basse
+    fait: chiffrement.vmotion
+    quand: {fait: vm.geree_par, op: empty}
+    test: {op: eq, valeur: required}
+    correction:
+      mode: manuel
+      etapes:
+        fr: vSphere Client > Modifier les paramètres > Options VM > Chiffrement > vMotion chiffré = Requis.
+        en: vSphere Client > Edit Settings > VM Options > Encryption > Encrypted vMotion = Required.
+
+  # ------------------------------------------------------------------------------------------------ vCenter
+  - id: vmw.vc.ssh_desactive
+    objet: vcenter
+    titre: {fr: SSH de l'appliance vCenter fermé, en: vCenter appliance SSH disabled}
+    pourquoi:
+      fr: >-
+        SSH donne un shell sur l'appliance qui détient l'inventaire et les identifiants de tous les hôtes ; il ne
+        doit être ouvert que le temps d'une intervention du support.
+      en: >-
+        SSH gives a shell on the appliance holding the inventory and credentials of every host; open it only for a
+        support intervention.
+    references:
+      - {ref: vsphere-scg-8, id: vcenter-8.vami-access-ssh}
+      - {ref: disa-stig-vcsa-8, id: VCSA-80-000303}
+    gravite: haute
+    fait: acces.ssh
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: vcenter.acces
+      params: {acces: ssh, actif: false}
+      commandes:
+        - {langage: powershell, texte: "(Get-CisService -Name 'com.vmware.appliance.access.ssh').set($false)"}
+      impact:
+        fr: Les sessions SSH de l'appliance sont refusées ; les sauvegardes ou scripts qui passent par SSH échouent.
+        en: Appliance SSH sessions are refused; backups or scripts that rely on SSH fail.
+
+  - id: vmw.vc.temps_ntp
+    objet: vcenter
+    titre: {fr: Heure de l'appliance synchronisée par NTP, en: Appliance time synchronised with NTP}
+    pourquoi:
+      fr: >-
+        vCenter délivre des jetons et vérifie des certificats : son heure doit venir de sources NTP fiables, pas de
+        l'hôte qui l'héberge ni de rien.
+      en: >-
+        vCenter issues tokens and checks certificates: its time must come from reliable NTP sources, not from its
+        host or nowhere.
+    references:
+      - {ref: vsphere-scg-8, id: vcenter-8.vami-time}
+      - {ref: disa-stig-vcsa-8, id: VCSA-80-000158}
+    gravite: moyenne
+    fait: temps.mode
+    test: {op: eq, valeur: NTP}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Interface de gestion de l'appliance (port 5480) > Heure > Synchronisation de l'heure = NTP, puis déclarer les serveurs.
+        en: Appliance management interface (port 5480) > Time > Time Synchronization = NTP, then declare the servers.
+
+  - id: vmw.vc.temps_serveurs
+    objet: vcenter
+    titre: {fr: Serveurs NTP de l'appliance déclarés, en: Appliance NTP servers declared}
+    pourquoi:
+      fr: >-
+        Le mode NTP sans serveur déclaré laisse l'horloge dériver.
+      en: >-
+        NTP mode without any declared server lets the clock drift.
+    references:
+      - {ref: vsphere-scg-8, id: vcenter-8.vami-time}
+      - {ref: disa-stig-vcsa-8, id: VCSA-80-000158}
+    gravite: moyenne
+    fait: temps.ntp.nombre
+    test: {op: ge, valeur: $minimum}
+    parametres:
+      minimum: {type: entier, defaut: 1, min: 1, max: 10, libelle: {fr: Nombre minimal de serveurs, en: Minimum number of servers}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Interface de gestion de l'appliance (port 5480) > Heure > Modifier > serveurs NTP.
+        en: Appliance management interface (port 5480) > Time > Edit > NTP servers.
+
+  - id: vmw.vc.syslog
+    objet: vcenter
+    titre: {fr: Journaux de vCenter transmis à un serveur syslog, en: vCenter logs forwarded to a syslog server}
+    pourquoi:
+      fr: >-
+        Une copie distante des journaux de vCenter permet de retracer les connexions et les changements même si
+        l'appliance est compromise ou réinstallée.
+      en: >-
+        A remote copy of vCenter logs makes it possible to trace logins and changes even if the appliance is
+        compromised or redeployed.
+    references:
+      - {ref: vsphere-scg-8, id: vcenter-8.vami-syslog}
+      - {ref: disa-stig-vcsa-8, id: VCSA-80-000148}
+    gravite: haute
+    fait: journal.transfert.nombre
+    test: {op: ge, valeur: 1}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Interface de gestion de l'appliance (port 5480) > Syslog > Configurer (de préférence en TLS).
+        en: Appliance management interface (port 5480) > Syslog > Configure (preferably over TLS).
+
+  - id: vmw.vc.evenements_syslog
+    objet: vcenter
+    titre: {fr: Événements de vCenter écrits dans syslog, en: vCenter events written to syslog}
+    pourquoi:
+      fr: >-
+        Les événements (tâches, connexions, alarmes) ne quittent la base de vCenter que si leur écriture dans syslog
+        est active.
+      en: >-
+        Events (tasks, logins, alarms) only leave the vCenter database when writing them to syslog is enabled.
+    references:
+      - {ref: vsphere-scg-8, id: vcenter-8.events-remote-logging}
+      - {ref: disa-stig-vcsa-8, id: VCSA-80-000280}
+    gravite: moyenne
+    fait: avance.vpxd.event.syslog.enabled
+    test: {op: in, valeur: [true, "true"]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-AdvancedSetting -Entity $global:DefaultVIServer -Name vpxd.event.syslog.enabled | Set-AdvancedSetting -Value true -Confirm:$false"}
+
+  - id: vmw.vc.vpxuser_rotation
+    objet: vcenter
+    titre: {fr: Rotation fréquente du mot de passe vpxuser, en: Frequent vpxuser password rotation}
+    pourquoi:
+      fr: >-
+        vCenter gère sur chaque hôte un compte vpxuser dont il change lui-même le mot de passe ; un intervalle court
+        limite la durée d'usage d'un mot de passe dérobé.
+      en: >-
+        vCenter manages a vpxuser account on every host and rotates its password itself; a short interval limits
+        how long a stolen password stays usable.
+    references:
+      - {ref: vsphere-scg-8, id: vcenter-8.vpxuser-rotation}
+      - {ref: disa-stig-vcsa-8, id: VCSA-80-000275}
+    gravite: basse
+    fait: avance.VirtualCenter.VimPasswordExpirationInDays
+    test: {op: between, valeur: [1, $jours]}
+    parametres:
+      jours: {type: entier, defaut: 30, min: 1, max: 365, libelle: {fr: Jours au plus, en: Maximum days}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-AdvancedSetting -Entity $global:DefaultVIServer -Name VirtualCenter.VimPasswordExpirationInDays | Set-AdvancedSetting -Value {jours} -Confirm:$false"}

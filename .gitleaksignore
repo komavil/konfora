@@ -1,0 +1,7 @@
+# Faux positifs gitleaks (relus le 2026-12-28, gitleaks 8.30.1, historique complet + arbre de travail).
+# Une ligne = l'empreinte d'un constat (commit:fichier:règle:ligne pour l'historique, fichier:règle:ligne pour l'arbre).
+#
+# tests/test_revue_0_0_1.py:113 — champ jeton_secret : 16 chiffres hexadécimaux factices d'un test (KF-ATK-07) qui
+# vise 127.0.0.1:9 (port fermé) pour prouver qu'aucune requête ne part ; aucun jeton Proxmox réel.
+b1690d3a99c8f62465b9226599898a169a8c74f4:tests/test_revue_0_1_0.py:generic-api-key:113
+tests/test_revue_0_0_1.py:generic-api-key:113

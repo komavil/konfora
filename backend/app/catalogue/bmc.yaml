@@ -1,0 +1,692 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour les contrôleurs de gestion (BMC : Dell iDRAC, HPE iLO, Lenovo XCC, tout BMC Redfish),
+# écrites par le projet dans ses propres mots. Les référentiels sont cités par leur seul identifiant (propriété d'un
+# schéma DMTF, intitulé de section d'un guide éditeur, numéro de section ou de recommandation) ; aucun texte n'en est
+# recopié. Aucun benchmark CIS n'existe pour les BMC (pas de correspondance CIS). Étude : docs/etude/bmc-reseau.md.
+plateforme: bmc
+version: "2026.12.1"
+objets:
+  bmc: {fr: Contrôleur de gestion (BMC), en: Baseboard management controller (BMC)}
+references:
+  bmc-dmtf-redfish:
+    titre: DMTF Redfish Schema (ManagerNetworkProtocol v1_14_0, AccountService v1_19_0, SessionService v1_2_0, HostInterface v1_4_0, EventDestination v1_17_1)
+    editeur: DMTF
+    version: "2026.2"
+    url: https://redfish.dmtf.org/schemas/v1/
+    licence: "Copyright 2014-2026 DMTF, politique de droits d'auteur du DMTF (cité par nom de propriété seulement)"
+  bmc-dell-idrac9-scg:
+    titre: iDRAC9 Security Configuration Guide
+    editeur: Dell Technologies
+    version: "Rev. A01 (avril 2021)"
+    url: https://dl.dell.com/topicspdf/idrac9-lifecycle-controller-v4x-series_administrator-guide_en-us.pdf
+    licence: documentation Dell, tous droits réservés (cité par intitulé de section seulement)
+  bmc-hpe-ilo-securityservice:
+    titre: HPE iLO Redfish — Security service (SecurityState)
+    editeur: Hewlett Packard Enterprise
+    version: "iLO 5, 6, 7"
+    url: https://servermanagementportal.ext.hpe.com/docs/redfishservices/ilos/supplementdocuments/securityservice
+    licence: documentation HPE, tous droits réservés (cité par nom de propriété seulement)
+  bmc-hpe-compute-security:
+    titre: HPE Compute Security Reference Guide (iLO 5 / iLO 6)
+    editeur: Hewlett Packard Enterprise
+    version: "30-2905B658-009, édition 9, mai 2024"
+    url: https://www.hpe.com/au/en/products/compute/compute-security.html
+    licence: documentation HPE, tous droits réservés (cité par intitulé de section seulement)
+  bmc-lenovo-xcc2:
+    titre: Lenovo XClarity Controller 2 (XCC2) User Guide
+    editeur: Lenovo
+    version: "en ligne, consulté le 2026-12-28"
+    url: https://pubs.lenovo.com/xcc2/
+    licence: documentation Lenovo, tous droits réservés (cité par identifiant de page seulement)
+  net-nsa-nisg:
+    titre: Network Infrastructure Security Guide (U/OO/118623-22)
+    editeur: NSA
+    version: "1.0 (mars 2022, PP-22-0266), numéros de section de cette version"
+    url: https://www.aha.org/system/files/media/file/2022/03/nsa-network-infrastructure-security-guidance-for-network-administrators-march-2022.pdf
+    licence: publication du gouvernement des États-Unis (NSA), diffusion publique
+  net-anssi-admin-si:
+    titre: Recommandations relatives à l'administration sécurisée des systèmes d'information (ANSSI-PA-022)
+    editeur: ANSSI
+    version: "3.0 (11/05/2021)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-admin_securisee_si_v3-0.pdf
+    licence: Licence Ouverte v2.0 (Etalab)
+
+regles:
+  # ------------------------------------------------------------------------------------------------ protocoles
+  - id: bmc.ipmi_desactive
+    objet: bmc
+    titre: {fr: IPMI sur le réseau désactivé, en: IPMI over LAN disabled}
+    pourquoi:
+      fr: >-
+        IPMI sur le réseau (UDP 623) repose sur un échange d'authentification ancien qui laisse récupérer un condensat
+        du mot de passe sans être connecté, et ses commandes donnent la main sur l'alimentation du serveur. Redfish en
+        HTTPS couvre les mêmes besoins.
+      en: >-
+        IPMI over LAN (UDP 623) relies on an old authentication exchange that lets anyone retrieve a password hash
+        without logging in, and its commands control server power. Redfish over HTTPS covers the same needs.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.IPMI.ProtocolEnabled}
+      - {ref: bmc-dell-idrac9-scg, id: "Disabling IPMI over LAN using Web Interface"}
+      - {ref: bmc-hpe-compute-security, id: "Guidelines for using iLO with IPMI or DCMI over LAN"}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_configuringIPMI}
+    gravite: haute
+    fait: protocole.ipmi.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: redfish.protocole
+      params: {protocole: IPMI}
+      impact:
+        fr: >-
+          Les outils qui pilotent le serveur en IPMI (ipmitool, supervision, déploiement par pilote IPMI) cessent de
+          fonctionner : les passer en Redfish avant.
+        en: >-
+          Tools that drive the server over IPMI (ipmitool, monitoring, IPMI-based provisioning) stop working: move
+          them to Redfish first.
+
+  - id: bmc.telnet_desactive
+    objet: bmc
+    titre: {fr: Telnet désactivé sur le BMC, en: Telnet disabled on the BMC}
+    pourquoi:
+      fr: >-
+        Telnet transporte l'identifiant, le mot de passe et toute la session en clair : n'importe quel poste du réseau
+        d'administration peut les lire. SSH rend le même service chiffré.
+      en: >-
+        Telnet carries the user name, password and the whole session in clear text: any host on the management
+        network can read them. SSH provides the same service encrypted.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.Telnet.ProtocolEnabled}
+      - {ref: bmc-dell-idrac9-scg, id: "iDRAC.Telnet.Enable (Default Configuration Values)"}
+      - {ref: net-nsa-nisg, id: "7.1 Disable clear text administration services"}
+      - {ref: net-anssi-admin-si, id: R24}
+    gravite: critique
+    fait: protocole.telnet.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: redfish.protocole
+      params: {protocole: Telnet}
+      impact:
+        fr: Les scripts qui ouvrent une session Telnet sur le BMC échouent ; vérifier que SSH est actif avant.
+        en: Scripts that open a Telnet session to the BMC fail; check that SSH is enabled first.
+
+  - id: bmc.http_desactive
+    objet: bmc
+    titre: {fr: Interface web en HTTP clair désactivée, en: Clear-text HTTP web interface disabled}
+    pourquoi:
+      fr: >-
+        Le port HTTP sert au mieux de redirection vers HTTPS ; s'il répond lui-même, une connexion peut se faire en
+        clair. Seul HTTPS doit rester ouvert.
+      en: >-
+        The HTTP port is at best a redirect to HTTPS; if it serves pages itself, a login can happen in clear text.
+        Only HTTPS should remain open.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.HTTP.ProtocolEnabled}
+      - {ref: bmc-dell-idrac9-scg, id: "Enabling HTTPS Redirection"}
+      - {ref: net-nsa-nisg, id: "7.1 Disable clear text administration services"}
+    gravite: moyenne
+    fait: protocole.http.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: redfish.protocole
+      params: {protocole: HTTP}
+      impact:
+        fr: >-
+          La redirection http:// → https:// disparaît (saisir https:// directement). Certains BMC refusent de couper
+          HTTP : konfora affiche alors le refus du BMC.
+        en: >-
+          The http:// → https:// redirect goes away (type https:// directly). Some BMCs refuse to turn HTTP off:
+          konfora then shows the BMC's refusal.
+
+  - id: bmc.ssdp_desactive
+    objet: bmc
+    titre: {fr: Annonce SSDP désactivée, en: SSDP announcement disabled}
+    pourquoi:
+      fr: >-
+        SSDP annonce le BMC, son modèle et ses services à tout le segment par multidiffusion : utile à un inventaire
+        automatique, utile aussi à un attaquant qui cartographie le réseau.
+      en: >-
+        SSDP advertises the BMC, its model and services to the whole segment over multicast: handy for automatic
+        inventory, equally handy for an attacker mapping the network.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.SSDP.ProtocolEnabled}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_configuringportassignments}
+      - {ref: net-nsa-nisg, id: "7.9 Disable unnecessary network services"}
+    gravite: basse
+    fait: protocole.ssdp.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: redfish.protocole
+      params: {protocole: SSDP}
+      impact:
+        fr: Les outils de découverte automatique (SSDP / UPnP) ne voient plus ce BMC.
+        en: Automatic discovery tools (SSDP / UPnP) no longer see this BMC.
+
+  - id: bmc.snmp_v1_desactive
+    objet: bmc
+    titre: {fr: SNMP v1 désactivé, en: SNMP v1 disabled}
+    pourquoi:
+      fr: >-
+        SNMP v1 n'a ni chiffrement ni vraie authentification : la communauté circule en clair et suffit pour lire,
+        voire modifier, l'état du serveur.
+      en: >-
+        SNMP v1 has neither encryption nor real authentication: the community travels in clear text and is enough
+        to read, or even change, server state.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.SNMP.EnableSNMPv1}
+      - {ref: net-nsa-nisg, id: "7.11.3 SNMP"}
+    gravite: haute
+    fait: snmp.v1.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Dans l'interface du BMC (iDRAC : Paramètres iDRAC > Services > Agent SNMP ; iLO : Sécurité / Gestion >
+          SNMP ; XCC : Configuration BMC > Réseau > SNMP), désactiver SNMP v1, puis configurer un utilisateur SNMP v3
+          avec authentification et chiffrement pour la supervision.
+        en: >-
+          In the BMC web interface (iDRAC: iDRAC Settings > Services > SNMP Agent; iLO: Security / Management > SNMP;
+          XCC: BMC Configuration > Network > SNMP), disable SNMP v1, then set up an SNMP v3 user with authentication
+          and privacy for monitoring.
+      impact:
+        fr: La supervision qui interroge le BMC en SNMP v1 s'arrête tant qu'elle n'est pas passée en v3.
+        en: Monitoring that polls the BMC over SNMP v1 stops until it is moved to v3.
+
+  - id: bmc.snmp_v2c_desactive
+    objet: bmc
+    titre: {fr: SNMP v2c désactivé, en: SNMP v2c disabled}
+    pourquoi:
+      fr: >-
+        SNMP v2c garde le modèle de communauté en clair de la v1 ; seule la v3 authentifie et chiffre les échanges.
+      en: >-
+        SNMP v2c keeps the clear-text community model of v1; only v3 authenticates and encrypts exchanges.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.SNMP.EnableSNMPv2c}
+      - {ref: net-nsa-nisg, id: "7.1 Disable clear text administration services"}
+    gravite: moyenne
+    fait: snmp.v2c.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Dans la page SNMP du BMC, désactiver v2c après avoir créé l'utilisateur v3 (authentification SHA-2,
+          chiffrement AES) et basculé la supervision dessus.
+        en: >-
+          On the BMC SNMP page, disable v2c after creating the v3 user (SHA-2 authentication, AES privacy) and moving
+          monitoring to it.
+      impact:
+        fr: La supervision en SNMP v2c s'arrête tant qu'elle n'est pas passée en v3.
+        en: SNMP v2c monitoring stops until it is moved to v3.
+
+  - id: bmc.snmp_communaute_connue
+    objet: bmc
+    titre: {fr: Pas de communauté SNMP « public » ou « private », en: No "public" or "private" SNMP community}
+    pourquoi:
+      fr: >-
+        « public » et « private » sont essayées en premier par tous les outils de reconnaissance : les garder revient
+        à publier l'accès SNMP.
+      en: >-
+        "public" and "private" are the first values every scanning tool tries: keeping them amounts to publishing
+        SNMP access.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.SNMP.CommunityStrings}
+      - {ref: net-nsa-nisg, id: "5.2 Change default passwords"}
+    gravite: haute
+    fait: snmp.communaute_connue
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Remplacer la communauté par une valeur longue et aléatoire (ou mieux, passer en SNMP v3 et supprimer les
+          communautés), puis mettre à jour la supervision.
+        en: >-
+          Replace the community with a long random value (better: move to SNMP v3 and remove communities), then
+          update monitoring.
+
+  - id: bmc.snmp_ecriture
+    objet: bmc
+    titre: {fr: Aucune communauté SNMP en écriture, en: No read-write SNMP community}
+    pourquoi:
+      fr: >-
+        Une communauté en écriture permet de modifier la configuration du BMC avec un simple mot partagé, sans
+        compte ni journal nominatif.
+      en: >-
+        A read-write community lets anyone change BMC configuration with a single shared word, without an account
+        or a named audit trail.
+    references:
+      - {ref: bmc-dmtf-redfish, id: "ManagerNetworkProtocol.SNMP.CommunityStrings.AccessMode"}
+      - {ref: net-nsa-nisg, id: "7.8 Remove SNMP read-write community strings"}
+    gravite: haute
+    fait: snmp.communautes.ecriture
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Passer chaque communauté en lecture seule (accès « Limited ») ou la supprimer.
+        en: Set every community to read-only ("Limited" access) or remove it.
+
+  - id: bmc.ntp_actif
+    objet: bmc
+    titre: {fr: Heure du BMC synchronisée par NTP, en: BMC clock synchronised by NTP}
+    pourquoi:
+      fr: >-
+        Sans heure fiable, les journaux du BMC ne se recoupent pas avec ceux des serveurs et des pare-feu, et la
+        validité des certificats est mal évaluée.
+      en: >-
+        Without a reliable clock, BMC logs cannot be correlated with server and firewall logs, and certificate
+        validity is misjudged.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.NTP.ProtocolEnabled}
+      - {ref: net-nsa-nisg, id: "6.4 Synchronize clocks"}
+    gravite: moyenne
+    fait: protocole.ntp.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Dans les paramètres réseau / date du BMC, activer NTP et saisir deux serveurs NTP internes.
+        en: In the BMC network / date settings, enable NTP and enter two internal NTP servers.
+
+  - id: bmc.ntp_serveurs
+    objet: bmc
+    titre: {fr: Au moins deux serveurs NTP renseignés, en: At least two NTP servers configured}
+    pourquoi:
+      fr: >-
+        Un seul serveur de temps est un point de défaillance : s'il dérive ou tombe, l'heure du BMC suit.
+      en: >-
+        A single time server is a single point of failure: if it drifts or goes down, the BMC clock follows.
+    references:
+      - {ref: bmc-dmtf-redfish, id: ManagerNetworkProtocol.NTP.NTPServers}
+      - {ref: net-nsa-nisg, id: "6.4 Synchronize clocks"}
+    gravite: basse
+    fait: ntp.serveurs.nombre
+    quand: {fait: protocole.ntp.actif, op: eq, valeur: true}
+    test: {op: ge, valeur: 2}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Ajouter un second serveur NTP interne dans les paramètres de date du BMC.
+        en: Add a second internal NTP server in the BMC date settings.
+
+  # ------------------------------------------------------------------------------------------------ comptes
+  - id: bmc.compte_defaut
+    objet: bmc
+    titre: {fr: Compte d'usine du BMC désactivé, en: BMC factory account disabled}
+    pourquoi:
+      fr: >-
+        Les noms d'usine (root, ADMIN, Administrator, USERID…) sont connus de tous, et leur mot de passe d'origine est
+        souvent imprimé sur l'étiquette du serveur ou documenté publiquement : ils sont la première cible.
+      en: >-
+        Factory names (root, ADMIN, Administrator, USERID…) are known to everyone, and their original password is
+        often printed on the server tag or publicly documented: they are the first target.
+    references:
+      - {ref: bmc-dell-idrac9-scg, id: "Changing the Default Login Password using Web Interface"}
+      - {ref: bmc-lenovo-xcc2, id: dw1lm_t_loggingintotheimm}
+      - {ref: bmc-hpe-compute-security, id: "Administrator password"}
+      - {ref: net-nsa-nisg, id: "5.2 Change default passwords"}
+      - {ref: net-anssi-admin-si, id: R34}
+    gravite: haute
+    fait: comptes.defaut.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Créer un compte d'administration nominatif (ou relier le BMC à l'annuaire), se connecter avec, vérifier ses
+          droits, puis désactiver le compte d'usine. Conserver un compte de secours au nom non standard, au mot de
+          passe long rangé dans le coffre.
+        en: >-
+          Create a named administrator account (or connect the BMC to the directory), log in with it, check its
+          rights, then disable the factory account. Keep a break-glass account with a non-standard name and a long
+          password stored in the vault.
+      impact:
+        fr: >-
+          Les outils configurés avec le compte d'usine (déploiement, supervision, konfora lui-même) perdent l'accès
+          tant qu'ils ne sont pas passés sur le nouveau compte.
+        en: >-
+          Tools configured with the factory account (provisioning, monitoring, konfora itself) lose access until
+          they are moved to the new account.
+
+  - id: bmc.mdp_longueur
+    objet: bmc
+    titre: {fr: Longueur minimale des mots de passe locaux, en: Minimum length of local passwords}
+    pourquoi:
+      fr: >-
+        Le BMC est souvent joignable par un réseau d'administration partagé ; un mot de passe court tombe vite face à
+        un essai systématique.
+      en: >-
+        The BMC is often reachable over a shared management network; a short password falls quickly to systematic
+        guessing.
+    references:
+      - {ref: bmc-dmtf-redfish, id: AccountService.MinPasswordLength}
+      - {ref: bmc-dell-idrac9-scg, id: "Password Policy"}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_accountsecuritypolicysettings}
+      - {ref: bmc-hpe-compute-security, id: "Password guidelines"}
+    gravite: moyenne
+    fait: comptes.mdp.longueur_min
+    test: {op: ge, valeur: $longueur}
+    parametres:
+      longueur: {type: entier, defaut: 12, min: 8, max: 127, libelle: {fr: Longueur minimale, en: Minimum length}}
+    correction:
+      mode: api
+      action: redfish.compte_politique
+      params: {propriete: MinPasswordLength, valeur: $longueur}
+      impact:
+        fr: >-
+          Les mots de passe existants restent valides ; la règle s'applique au prochain changement. konfora refuse une
+          valeur supérieure à la longueur maximale du BMC.
+        en: >-
+          Existing passwords stay valid; the rule applies at the next change. konfora refuses a value above the BMC
+          maximum length.
+
+  - id: bmc.verrouillage_seuil
+    objet: bmc
+    titre: {fr: Verrouillage après plusieurs échecs de connexion, en: Lockout after repeated login failures}
+    pourquoi:
+      fr: >-
+        Sans seuil, un attaquant peut essayer des mots de passe sans limite ; un seuil bas rend l'essai systématique
+        impraticable.
+      en: >-
+        Without a threshold, an attacker can try passwords without limit; a low threshold makes systematic guessing
+        impractical.
+    references:
+      - {ref: bmc-dmtf-redfish, id: AccountService.AccountLockoutThreshold}
+      - {ref: bmc-dell-idrac9-scg, id: "IP Blocking"}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_accountsecuritypolicysettings}
+      - {ref: net-nsa-nisg, id: "4.6 Limit authentication attempts"}
+    gravite: moyenne
+    fait: comptes.verrouillage.seuil
+    test: {op: between, valeur: [1, $seuil]}
+    parametres:
+      seuil: {type: entier, defaut: 5, min: 1, max: 100, libelle: {fr: Échecs avant verrouillage, en: Failures before lockout}}
+    correction:
+      mode: api
+      action: redfish.compte_politique
+      params: {propriete: AccountLockoutThreshold, valeur: $seuil}
+      impact:
+        fr: >-
+          Un compte peut être verrouillé exprès par quelqu'un qui tape de faux mots de passe : garder un compte de
+          secours et une durée de verrouillage raisonnable.
+        en: >-
+          An account can be locked on purpose by someone typing wrong passwords: keep a break-glass account and a
+          reasonable lockout duration.
+
+  - id: bmc.verrouillage_duree
+    objet: bmc
+    titre: {fr: Durée de verrouillage suffisante, en: Sufficient lockout duration}
+    pourquoi:
+      fr: >-
+        Un verrouillage de quelques secondes n'arrête pas un essai automatisé ; une durée de plusieurs minutes le
+        ralentit fortement.
+      en: >-
+        A lockout of a few seconds does not stop automated guessing; several minutes slows it down sharply.
+    references:
+      - {ref: bmc-dmtf-redfish, id: AccountService.AccountLockoutDuration}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_accountsecuritypolicysettings}
+    gravite: basse
+    fait: comptes.verrouillage.duree
+    quand: {fait: comptes.verrouillage.seuil, op: gt, valeur: 0}
+    test: {op: ge, valeur: $duree}
+    parametres:
+      duree: {type: entier, defaut: 900, min: 60, max: 86400, libelle: {fr: Durée (secondes), en: Duration (seconds)}}
+    correction:
+      mode: api
+      action: redfish.compte_politique
+      params: {propriete: AccountLockoutDuration, valeur: $duree}
+
+  - id: bmc.auth_externe
+    objet: bmc
+    titre: {fr: Comptes nominatifs par l'annuaire (LDAP / AD / TACACS+), en: Named accounts through a directory (LDAP / AD / TACACS+)}
+    pourquoi:
+      fr: >-
+        Des comptes locaux partagés ne disent pas qui a fait quoi et survivent au départ des personnes ; l'annuaire
+        donne des comptes nominatifs, révoqués en un seul endroit.
+      en: >-
+        Shared local accounts do not tell who did what and outlive people leaving; a directory gives named accounts,
+        revoked in one place.
+    references:
+      - {ref: bmc-dmtf-redfish, id: "AccountService.LDAP.ServiceEnabled / ActiveDirectory.ServiceEnabled"}
+      - {ref: net-nsa-nisg, id: "4.1 Implement centralized servers"}
+      - {ref: net-anssi-admin-si, id: R30}
+    gravite: basse
+    fait: auth.externe.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Configurer LDAPS ou Active Directory dans le BMC (serveurs, base, groupes → rôles), tester avec un compte
+          nominatif, puis réserver les comptes locaux au secours.
+        en: >-
+          Configure LDAPS or Active Directory on the BMC (servers, base, groups → roles), test with a named account,
+          then keep local accounts for break-glass use only.
+
+  - id: bmc.mfa
+    objet: bmc
+    titre: {fr: Double authentification activée, en: Multi-factor authentication enabled}
+    pourquoi:
+      fr: Un mot de passe volé ne suffit plus à ouvrir la console du serveur.
+      en: A stolen password is no longer enough to open the server console.
+    references:
+      - {ref: bmc-dmtf-redfish, id: AccountService.MultiFactorAuth}
+    gravite: basse
+    actif_defaut: false
+    fait: auth.mfa.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Activer la double authentification proposée par le BMC (TOTP, carte à puce, RSA SecurID) pour les comptes d'administration.
+        en: Enable the multi-factor option the BMC offers (TOTP, smart card, RSA SecurID) for administrator accounts.
+
+  # ------------------------------------------------------------------------------------------------ sessions
+  - id: bmc.session_delai
+    objet: bmc
+    titre: {fr: Délai d'inactivité des sessions, en: Session inactivity timeout}
+    pourquoi:
+      fr: >-
+        Une session laissée ouverte sur un poste sans surveillance donne la console et l'alimentation du serveur à qui
+        passe devant.
+      en: >-
+        A session left open on an unattended workstation hands server console and power to whoever walks by.
+    references:
+      - {ref: bmc-dmtf-redfish, id: SessionService.SessionTimeout}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_webinactivitytimeout}
+      - {ref: net-nsa-nisg, id: "7.5 Set acceptable timeout period"}
+    gravite: moyenne
+    fait: session.delai
+    test: {op: between, valeur: [30, $delai]}
+    parametres:
+      delai: {type: entier, defaut: 900, min: 300, max: 3600, libelle: {fr: Délai maximal (secondes), en: Maximum timeout (seconds)}}
+    correction:
+      mode: api
+      action: redfish.session_delai
+      params: {valeur: $delai}
+      impact:
+        fr: Les sessions Redfish inactives plus longtemps que ce délai sont fermées par le BMC.
+        en: Redfish sessions idle for longer than this timeout are closed by the BMC.
+
+  - id: bmc.interface_hote
+    objet: bmc
+    titre: {fr: Interface hôte Redfish fermée, en: Redfish host interface closed}
+    pourquoi:
+      fr: >-
+        L'interface hôte ouvre un chemin réseau interne entre le système du serveur et son BMC : un système compromis
+        peut alors attaquer le BMC sans passer par le réseau d'administration.
+      en: >-
+        The host interface opens an internal network path between the server operating system and its BMC: a
+        compromised system can then attack the BMC without going through the management network.
+    references:
+      - {ref: bmc-dmtf-redfish, id: HostInterface.InterfaceEnabled}
+    gravite: basse
+    fait: interface_hote.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Désactiver l'interface hôte (iDRAC : passerelle « OS to iDRAC Pass-through » ; iLO : « Virtual NIC » ; XCC :
+          « Ethernet over USB ») si aucun agent du système ne s'en sert.
+        en: >-
+          Disable the host interface (iDRAC: "OS to iDRAC Pass-through"; iLO: "Virtual NIC"; XCC: "Ethernet over
+          USB") if no operating system agent uses it.
+      impact:
+        fr: >-
+          Les agents installés dans le système (iDRAC Service Module, AMS, outils de mise à jour en ligne) perdent
+          le lien direct avec le BMC.
+        en: >-
+          Agents installed in the operating system (iDRAC Service Module, AMS, online update tools) lose their direct
+          link to the BMC.
+
+  # ------------------------------------------------------------------------------------------------ certificat HTTPS
+  - id: bmc.https_auto_signe
+    objet: bmc
+    titre: {fr: Certificat HTTPS émis par une autorité, en: HTTPS certificate issued by an authority}
+    pourquoi:
+      fr: >-
+        Avec un certificat auto-signé, chaque navigateur affiche un avertissement que les utilisateurs apprennent à
+        ignorer : une interception passe alors inaperçue.
+      en: >-
+        With a self-signed certificate, every browser shows a warning that users learn to ignore: an interception
+        then goes unnoticed.
+    references:
+      - {ref: bmc-dell-idrac9-scg, id: "Securely Using TLS/SSL Certificate"}
+      - {ref: bmc-hpe-compute-security, id: "SSL certificates"}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_sslcertificatemanagement}
+      - {ref: bmc-dmtf-redfish, id: "CertificateService.GenerateCSR / ReplaceCertificate"}
+    gravite: moyenne
+    fait: https.certificat.auto_signe
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Générer une demande de certificat sur le BMC (la clé reste dans le BMC), la faire signer par l'autorité
+          interne, puis importer le certificat (outil d'inventaire de certificats ou interface du BMC). Réapprouver
+          ensuite la nouvelle empreinte dans konfora.
+        en: >-
+          Generate a certificate request on the BMC (the key stays in the BMC), have the internal authority sign it,
+          then import the certificate (certificate inventory tool or BMC interface). Then approve the new fingerprint
+          in konfora.
+      impact:
+        fr: L'interface web du BMC redémarre pour charger le certificat (quelques dizaines de secondes).
+        en: The BMC web interface restarts to load the certificate (a few tens of seconds).
+
+  - id: bmc.https_expiration
+    objet: bmc
+    titre: {fr: Certificat HTTPS loin de son expiration, en: HTTPS certificate far from expiry}
+    pourquoi:
+      fr: Un certificat expiré bloque les outils qui vérifient TLS et habitue à contourner les alertes.
+      en: An expired certificate breaks tools that check TLS and trains people to bypass warnings.
+    references:
+      - {ref: bmc-dell-idrac9-scg, id: "Securely Using TLS/SSL Certificate"}
+      - {ref: bmc-lenovo-xcc2, id: NN1ia_c_sslcertificatemanagement}
+    gravite: moyenne
+    fait: https.certificat.jours_restants
+    test: {op: ge, valeur: $jours}
+    parametres:
+      jours: {type: entier, defaut: 30, min: 1, max: 365, libelle: {fr: Jours restants au moins, en: Minimum days left}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Renouveler le certificat du BMC (nouvelle demande sur le BMC, signature, import) avant l'échéance.
+        en: Renew the BMC certificate (new request on the BMC, signing, import) before it expires.
+
+  - id: bmc.https_cle
+    objet: bmc
+    titre: {fr: Clé RSA du certificat d'au moins 2048 bits, en: Certificate RSA key of at least 2048 bits}
+    pourquoi:
+      fr: Une clé RSA de 1024 bits n'offre plus une marge de sécurité suffisante.
+      en: A 1024-bit RSA key no longer offers a sufficient security margin.
+    references:
+      - {ref: bmc-dell-idrac9-scg, id: "Securely Using TLS/SSL Certificate"}
+      - {ref: net-nsa-nisg, id: "7.2 Ensure adequate encryption strength"}
+    gravite: moyenne
+    fait: https.certificat.cle_bits
+    quand: {fait: https.certificat.cle_type, op: eq, valeur: rsa}
+    test: {op: ge, valeur: 2048}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Générer une nouvelle demande de certificat sur le BMC avec une clé RSA 2048 ou 3072 bits (ou ECDSA P-256), puis importer le certificat signé.
+        en: Generate a new certificate request on the BMC with a 2048- or 3072-bit RSA key (or ECDSA P-256), then import the signed certificate.
+
+  - id: bmc.https_hachage
+    objet: bmc
+    titre: {fr: Certificat signé avec SHA-256 ou mieux, en: Certificate signed with SHA-256 or better}
+    pourquoi:
+      fr: Les signatures MD5 et SHA-1 sont falsifiables ; les navigateurs récents les refusent.
+      en: MD5 and SHA-1 signatures can be forged; recent browsers reject them.
+    references:
+      - {ref: bmc-dell-idrac9-scg, id: "Securely Using TLS/SSL Certificate"}
+      - {ref: net-nsa-nisg, id: "7.2 Ensure adequate encryption strength"}
+    gravite: moyenne
+    fait: https.certificat.hachage
+    test: {op: not_in, valeur: [md5, sha1]}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Remplacer le certificat par un certificat signé en SHA-256 (ou plus) par l'autorité interne.
+        en: Replace the certificate with one signed with SHA-256 (or stronger) by the internal authority.
+
+  # ------------------------------------------------------------------------------------------------ journaux, OEM
+  - id: bmc.syslog
+    objet: bmc
+    titre: {fr: Journaux envoyés à un serveur syslog (Redfish standard), en: Logs sent to a syslog server (standard Redfish)}
+    pourquoi:
+      fr: >-
+        Un attaquant qui prend la main sur le BMC efface son journal local ; une copie au fil de l'eau sur un serveur
+        central garde la trace.
+      en: >-
+        An attacker who takes over the BMC wipes its local log; a live copy on a central server keeps the trail.
+    references:
+      - {ref: bmc-dmtf-redfish, id: "EventDestination.Protocol (SyslogUDP / SyslogTCP / SyslogTLS / SyslogRELP)"}
+      - {ref: net-nsa-nisg, id: "6.2 Establish centralized remote log servers"}
+    gravite: moyenne
+    actif_defaut: false
+    fait: journal.syslog.nombre
+    test: {op: ge, valeur: 1}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Déclarer un serveur syslog (TLS si possible) dans le BMC. Règle désactivée par défaut : iDRAC, iLO et XCC
+          règlent souvent le syslog par des attributs propres que konfora ne lit pas (risque de faux écart).
+        en: >-
+          Declare a syslog server (TLS if possible) on the BMC. Rule disabled by default: iDRAC, iLO and XCC often
+          set syslog through vendor attributes that konfora does not read (risk of false findings).
+
+  - id: bmc.hpe_etat_securite
+    objet: bmc
+    titre: {fr: iLO en état de sécurité renforcé, en: iLO in a hardened security state}
+    pourquoi:
+      fr: >-
+        L'état « Production » d'iLO 5 / 6 accepte encore des chiffrements et accès anciens ; les états renforcés
+        (HighSecurity, FIPS, CNSA ; SecureStandard sur iLO 7) les retirent.
+      en: >-
+        The iLO 5 / 6 "Production" state still accepts older ciphers and access paths; the hardened states
+        (HighSecurity, FIPS, CNSA; SecureStandard on iLO 7) remove them.
+    references:
+      - {ref: bmc-hpe-ilo-securityservice, id: SecurityState}
+      - {ref: bmc-hpe-compute-security, id: "iLO security states"}
+    gravite: basse
+    fait: oem.hpe.etat_securite
+    quand: {fait: bmc.editeur, op: eq, valeur: hpe}
+    test: {op: in, valeur: [HighSecurity, FIPS, CNSA, SuiteB, SecureStandard]}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Dans iLO (Sécurité > Chiffrement), passer en HighSecurity après avoir vérifié que les outils qui s'y
+          connectent gèrent les chiffrements récents. Le mode FIPS ne se quitte que par une remise à zéro d'usine.
+        en: >-
+          In iLO (Security > Encryption), switch to HighSecurity after checking that connecting tools support modern
+          ciphers. FIPS mode can only be left through a factory reset.
+      impact:
+        fr: L'iLO redémarre ; les clients anciens (IPMI, navigateurs ou scripts sans TLS 1.2) perdent l'accès.
+        en: iLO restarts; old clients (IPMI, browsers or scripts without TLS 1.2) lose access.

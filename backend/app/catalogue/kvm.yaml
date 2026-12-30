@@ -1,0 +1,493 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour les hôtes KVM / libvirt (Debian, Ubuntu, RHEL / Rocky / Alma), écrites par le projet.
+# Les références sont citées par leur seul identifiant (paramètre de configuration, section, recommandation ANSSI) ;
+# aucun texte n'en est recopié. Faits relevés par le connecteur ssh_linux ou par collecteurs/linux.sh (mêmes clés),
+# objet kvm_hote produit quand virsh, libvirtd ou virtqemud est présent. Étude : docs/etude/linux-kvm.md.
+plateforme: kvm
+version: "2026.12.1"
+objets:
+  kvm_hote: {fr: Hôte KVM / libvirt, en: KVM / libvirt host}
+references:
+  anssi-bp028:
+    titre: Recommandations de configuration d'un système GNU/Linux (ANSSI-BP-028)
+    editeur: ANSSI
+    version: "2.0 (03/10/2022)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/fr_np_linux_configuration-v2.0.pdf
+    licence: Licence Ouverte v2.0 (Etalab)
+  libvirt-qemu:
+    titre: libvirt — QEMU/KVM/HVF hypervisor driver (sécurité, sVirt, utilisateurs POSIX)
+    editeur: projet libvirt
+    version: page en ligne consultée le 2026-12-28
+    url: https://libvirt.org/drvqemu.html
+    licence: non indiquée sur la page
+  libvirt-qemu-conf:
+    titre: libvirt — fichier qemu.conf de référence (commentaires et valeurs par défaut)
+    editeur: projet libvirt
+    version: branche master consultée le 2026-12-28
+    url: https://github.com/libvirt/libvirt/blob/master/src/qemu/qemu.conf.in
+    licence: LGPL-2.1-or-later (dépôt libvirt)
+  libvirt-libvirtd-conf:
+    titre: libvirt — fichier libvirtd.conf de référence (commentaires et valeurs par défaut)
+    editeur: projet libvirt
+    version: branche master consultée le 2026-12-28
+    url: https://github.com/libvirt/libvirt/blob/master/src/remote/libvirtd.conf.in
+    licence: LGPL-2.1-or-later (dépôt libvirt)
+  libvirt-remote:
+    titre: libvirt — Remote support (transports, ports, configuration du démon)
+    editeur: projet libvirt
+    version: page en ligne consultée le 2026-12-28
+    url: https://libvirt.org/remote.html
+    licence: non indiquée sur la page
+  libvirt-auth:
+    titre: libvirt — Connection authentication
+    editeur: projet libvirt
+    version: page en ligne consultée le 2026-12-28
+    url: https://libvirt.org/auth.html
+    licence: non indiquée sur la page
+  libvirt-domaine:
+    titre: libvirt — Domain XML format
+    editeur: projet libvirt
+    version: page en ligne consultée le 2026-12-28
+    url: https://libvirt.org/formatdomain.html
+    licence: non indiquée sur la page
+  rhel9-virtualisation:
+    titre: Red Hat Enterprise Linux 9 — Configuring and managing virtualization
+    editeur: Red Hat
+    version: "9"
+    url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_and_managing_virtualization/index
+    licence: Creative Commons Attribution-Share Alike 3.0 Unported (mention légale des guides Red Hat)
+
+regles:
+  # -------------------------------------------------------------------------------------------------- sVirt
+  - id: kvm.svirt.actif
+    objet: kvm_hote
+    titre:
+      fr: Confinement des machines virtuelles (sVirt) actif
+      en: Virtual machine confinement (sVirt) active
+    pourquoi:
+      fr: >-
+        sVirt (SELinux ou AppArmor) donne à chaque processus QEMU son propre contexte : une VM qui s'échappe de
+        l'émulateur ne peut pas lire les disques des autres VM ni le système hôte.
+      en: >-
+        sVirt (SELinux or AppArmor) gives each QEMU process its own context: a VM escaping the emulator cannot read
+        other VMs' disks or the host system.
+    references:
+      - {ref: libvirt-qemu, id: "SELinux sVirt confinement / AppArmor sVirt confinement"}
+      - {ref: rhel9-virtualisation, id: "19.3 Automatic features for virtual machine security"}
+      - {ref: anssi-bp028, id: R66}
+    gravite: haute
+    fait: kvm.svirt_actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "virsh -r -c qemu:///system capabilities | grep -A2 '<secmodel>'"}
+        - {langage: sh, texte: "grep -n '^[[:space:]]*security_driver' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: >-
+          Activer SELinux (RHEL) ou AppArmor (Debian / Ubuntu) sur l'hôte, retirer security_driver = "none" de
+          /etc/libvirt/qemu.conf, redémarrer libvirtd (ou virtqemud), puis redémarrer les VM pour qu'elles prennent
+          leur étiquette.
+        en: >-
+          Enable SELinux (RHEL) or AppArmor (Debian / Ubuntu) on the host, remove security_driver = "none" from
+          /etc/libvirt/qemu.conf, restart libvirtd (or virtqemud), then restart the VMs so they get their label.
+      redemarrage: true
+      impact:
+        fr: Les VM doivent être redémarrées ; une VM dont un disque est mal étiqueté peut refuser de démarrer.
+        en: VMs must be restarted; a VM with a mislabelled disk may fail to start.
+
+  - id: kvm.svirt.domaines
+    objet: kvm_hote
+    titre:
+      fr: Aucune VM exemptée du confinement
+      en: No VM exempted from confinement
+    pourquoi:
+      fr: >-
+        Une VM déclarée avec une étiquette de sécurité « none » tourne sans confinement, même si sVirt est actif
+        sur l'hôte.
+      en: >-
+        A VM declared with a "none" security label runs unconfined, even when sVirt is active on the host.
+    references:
+      - {ref: libvirt-domaine, id: "Security label (seclabel type)"}
+      - {ref: libvirt-qemu-conf, id: security_require_confined}
+    gravite: haute
+    fait: kvm.domaines_sans_svirt
+    test: {op: empty}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "virsh -r -c qemu:///system dumpxml NOM_DE_LA_VM | grep seclabel"}
+      etapes:
+        fr: Pour chaque VM listée, retirer l'élément seclabel type='none' (virsh edit), puis la redémarrer.
+        en: For each listed VM, remove the seclabel type='none' element (virsh edit), then restart it.
+      redemarrage: true
+
+  - id: kvm.qemu.non_root
+    objet: kvm_hote
+    titre:
+      fr: Processus QEMU sans les droits root
+      en: QEMU processes without root privileges
+    pourquoi:
+      fr: >-
+        Un QEMU lancé en root donne les pleins pouvoirs sur l'hôte à quiconque exploite une faille de l'émulateur
+        depuis une VM.
+      en: >-
+        A QEMU running as root hands full control of the host to anyone exploiting an emulator flaw from a VM.
+    references:
+      - {ref: libvirt-qemu, id: "POSIX users/groups"}
+      - {ref: libvirt-qemu-conf, id: user}
+    gravite: haute
+    fait: kvm.qemu.processus_utilisateurs
+    test: {op: disjoint, valeur: [root]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*(user|group)[[:space:]]*=' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: >-
+          Retirer user = "root" / group = "root" de /etc/libvirt/qemu.conf (la distribution fournit un compte
+          dédié : libvirt-qemu sous Debian, qemu sous RHEL), redémarrer libvirtd puis les VM.
+        en: >-
+          Remove user = "root" / group = "root" from /etc/libvirt/qemu.conf (the distribution ships a dedicated
+          account: libvirt-qemu on Debian, qemu on RHEL), restart libvirtd and then the VMs.
+      redemarrage: true
+      impact:
+        fr: Une VM qui utilise un périphérique ou un fichier réservé à root ne démarrera plus sans droits adaptés.
+        en: A VM using a device or file restricted to root will no longer start without suitable permissions.
+
+  - id: kvm.qemu.confinement_par_defaut
+    objet: kvm_hote
+    titre:
+      fr: Nouvelles VM confinées par défaut
+      en: New VMs confined by default
+    pourquoi:
+      fr: >-
+        Avec security_default_confined à 0, une VM sans étiquette explicite démarre sans confinement.
+      en: >-
+        With security_default_confined set to 0, a VM without an explicit label starts unconfined.
+    references:
+      - {ref: libvirt-qemu-conf, id: security_default_confined}
+    gravite: moyenne
+    fait: kvm.qemu.security_default_confined
+    test: {op: eq, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -n 'security_default_confined' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: Mettre security_default_confined = 1 (ou retirer la ligne) dans /etc/libvirt/qemu.conf, puis redémarrer libvirtd.
+        en: Set security_default_confined = 1 (or remove the line) in /etc/libvirt/qemu.conf, then restart libvirtd.
+
+  - id: kvm.qemu.confinement_impose
+    objet: kvm_hote
+    titre:
+      fr: VM non confinées refusées
+      en: Unconfined VMs refused
+    pourquoi:
+      fr: >-
+        security_require_confined empêche de créer ou démarrer une VM non confinée, même par une définition XML
+        qui le demande.
+      en: >-
+        security_require_confined prevents creating or starting an unconfined VM, even from an XML definition
+        asking for it.
+    references:
+      - {ref: libvirt-qemu-conf, id: security_require_confined}
+    gravite: basse
+    actif_defaut: false
+    fait: kvm.qemu.security_require_confined
+    test: {op: eq, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -n 'security_require_confined' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: Mettre security_require_confined = 1 dans /etc/libvirt/qemu.conf, puis redémarrer libvirtd.
+        en: Set security_require_confined = 1 in /etc/libvirt/qemu.conf, then restart libvirtd.
+      impact:
+        fr: Les VM déclarées avec seclabel type='none' ne démarrent plus.
+        en: VMs declared with seclabel type='none' no longer start.
+
+  - id: kvm.qemu.propriete_dynamique
+    objet: kvm_hote
+    titre:
+      fr: Propriété des disques gérée par libvirt
+      en: Disk ownership managed by libvirt
+    pourquoi:
+      fr: >-
+        Avec dynamic_ownership, libvirt donne chaque image disque au seul compte QEMU de la VM qui l'utilise ; sans
+        lui, les images restent souvent lisibles par tous les QEMU.
+      en: >-
+        With dynamic_ownership, libvirt gives each disk image only to the QEMU account of the VM using it; without
+        it, images often stay readable by every QEMU.
+    references:
+      - {ref: libvirt-qemu-conf, id: dynamic_ownership}
+      - {ref: libvirt-qemu, id: "POSIX users/groups"}
+    gravite: basse
+    fait: kvm.qemu.dynamic_ownership
+    test: {op: eq, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -n 'dynamic_ownership' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: Mettre dynamic_ownership = 1 (ou retirer la ligne) dans /etc/libvirt/qemu.conf, puis redémarrer libvirtd.
+        en: Set dynamic_ownership = 1 (or remove the line) in /etc/libvirt/qemu.conf, then restart libvirtd.
+
+  # --------------------------------------------------------------------------------------------- consoles
+  - id: kvm.consoles.exposees
+    objet: kvm_hote
+    titre:
+      fr: Aucune console VNC / SPICE ouverte sur le réseau
+      en: No VNC / SPICE console open to the network
+    pourquoi:
+      fr: >-
+        Une console VNC ou SPICE à l'écoute sur une adresse réseau donne clavier et écran de la VM à qui la joint ;
+        le mot de passe VNC est court (8 caractères utiles) et circule sans chiffrement sauf TLS. Les consoles
+        s'ouvrent par un tunnel SSH ou par l'outil de gestion.
+      en: >-
+        A VNC or SPICE console listening on a network address hands the VM's keyboard and screen to whoever reaches
+        it; the VNC password is short (8 significant characters) and travels unencrypted unless TLS is used.
+        Consoles are opened through an SSH tunnel or the management tool.
+    references:
+      - {ref: libvirt-domaine, id: "Graphical framebuffers (listen)"}
+      - {ref: libvirt-qemu-conf, id: vnc_listen}
+      - {ref: rhel9-virtualisation, id: "19.2 Best practices for securing virtual machines"}
+    gravite: haute
+    fait: kvm.graphiques_exposes
+    test: {op: empty}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "virsh -r -c qemu:///system dumpxml NOM_DE_LA_VM | grep -E '<graphics|<listen'"}
+      etapes:
+        fr: >-
+          Pour chaque VM listée (nom:type), mettre l'écoute de la console sur 127.0.0.1 (virsh edit, élément
+          graphics / listen), ou à défaut activer TLS et un mot de passe, puis redémarrer la VM. Ouvrir la console
+          par virt-viewer --connect qemu+ssh://… ou un tunnel SSH.
+        en: >-
+          For each listed VM (name:type), make the console listen on 127.0.0.1 (virsh edit, graphics / listen
+          element), or else enable TLS and a password, then restart the VM. Open the console with virt-viewer
+          --connect qemu+ssh://… or an SSH tunnel.
+      redemarrage: true
+      impact:
+        fr: Les outils qui joignent la console directement sur l'adresse réseau devront passer par SSH.
+        en: Tools reaching the console directly on the network address will have to go through SSH.
+
+  - id: kvm.consoles.vnc_ecoute_defaut
+    objet: kvm_hote
+    titre:
+      fr: Écoute VNC par défaut limitée à l'hôte
+      en: Default VNC listen address limited to the host
+    pourquoi:
+      fr: >-
+        vnc_listen fixe l'adresse des consoles des VM qui n'en précisent pas : sur 0.0.0.0, toute nouvelle VM
+        expose sa console au réseau.
+      en: >-
+        vnc_listen sets the console address of VMs that do not specify one: with 0.0.0.0, every new VM exposes its
+        console to the network.
+    references:
+      - {ref: libvirt-qemu-conf, id: vnc_listen}
+    gravite: moyenne
+    fait: kvm.qemu.vnc_listen
+    test: {op: in, valeur: ["127.0.0.1", "::1", localhost]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*vnc_listen' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: Retirer vnc_listen (défaut 127.0.0.1) ou le mettre à 127.0.0.1, puis redémarrer libvirtd ; les VM le prennent à leur prochain démarrage.
+        en: Remove vnc_listen (default 127.0.0.1) or set it to 127.0.0.1, then restart libvirtd; VMs pick it up at their next start.
+
+  - id: kvm.consoles.spice_ecoute_defaut
+    objet: kvm_hote
+    titre:
+      fr: Écoute SPICE par défaut limitée à l'hôte
+      en: Default SPICE listen address limited to the host
+    pourquoi:
+      fr: >-
+        spice_listen joue pour SPICE le même rôle que vnc_listen pour VNC.
+      en: >-
+        spice_listen plays the same role for SPICE as vnc_listen does for VNC.
+    references:
+      - {ref: libvirt-qemu-conf, id: spice_listen}
+    gravite: moyenne
+    fait: kvm.qemu.spice_listen
+    test: {op: in, valeur: ["127.0.0.1", "::1", localhost]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*spice_listen' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: Retirer spice_listen (défaut 127.0.0.1) ou le mettre à 127.0.0.1, puis redémarrer libvirtd.
+        en: Remove spice_listen (default 127.0.0.1) or set it to 127.0.0.1, then restart libvirtd.
+
+  - id: kvm.consoles.vnc_tls
+    objet: kvm_hote
+    titre:
+      fr: Consoles VNC exposées chiffrées par TLS
+      en: Exposed VNC consoles encrypted with TLS
+    pourquoi:
+      fr: >-
+        Quand des consoles restent joignables sur le réseau, TLS évite que le flux (écran, frappes, mot de passe)
+        circule en clair.
+      en: >-
+        When consoles stay reachable over the network, TLS keeps the stream (screen, keystrokes, password) from
+        travelling in clear text.
+    references:
+      - {ref: libvirt-qemu-conf, id: vnc_tls}
+    gravite: moyenne
+    fait: kvm.qemu.vnc_tls
+    quand: {fait: kvm.graphiques_exposes, op: not_empty}
+    test: {op: eq, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*vnc_tls' /etc/libvirt/qemu.conf"}
+      etapes:
+        fr: Placer le certificat du serveur VNC (vnc_tls_x509_cert_dir), mettre vnc_tls = 1, redémarrer libvirtd puis les VM.
+        en: Install the VNC server certificate (vnc_tls_x509_cert_dir), set vnc_tls = 1, restart libvirtd and then the VMs.
+      redemarrage: true
+      impact:
+        fr: Les clients VNC sans prise en charge de TLS (VeNCrypt) ne pourront plus se connecter.
+        en: VNC clients without TLS (VeNCrypt) support will no longer connect.
+
+  # ------------------------------------------------------------------------------------- accès à distance
+  - id: kvm.libvirt.tcp_ferme
+    objet: kvm_hote
+    titre:
+      fr: Accès libvirt TCP non chiffré fermé
+      en: Unencrypted libvirt TCP access closed
+    pourquoi:
+      fr: >-
+        Le port 16509 sert l'API de gestion des VM sans TLS ; la documentation libvirt le réserve aux essais. Les
+        accès à distance passent par TLS (16514) ou par qemu+ssh.
+      en: >-
+        Port 16509 serves the VM management API without TLS; the libvirt documentation reserves it for testing.
+        Remote access goes through TLS (16514) or qemu+ssh.
+    references:
+      - {ref: libvirt-remote, id: "Transports (tcp)"}
+      - {ref: libvirt-libvirtd-conf, id: listen_tcp}
+    gravite: moyenne
+    fait: kvm.ecoute_tcp
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "systemctl disable --now libvirtd-tcp.socket virtproxyd-tcp.socket"}
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*listen_tcp' /etc/libvirt/libvirtd.conf /etc/libvirt/virtproxyd.conf"}
+      etapes:
+        fr: Désactiver le socket TCP de libvirt (ou listen_tcp = 0 et retirer --listen), basculer les clients sur qemu+ssh:// ou qemu+tls://.
+        en: Disable the libvirt TCP socket (or listen_tcp = 0 and drop --listen), move clients to qemu+ssh:// or qemu+tls://.
+      impact:
+        fr: Les outils de gestion qui utilisent qemu+tcp:// perdent la connexion.
+        en: Management tools using qemu+tcp:// lose their connection.
+
+  - id: kvm.libvirt.auth_tcp
+    objet: kvm_hote
+    titre:
+      fr: Accès libvirt TCP authentifié
+      en: Authenticated libvirt TCP access
+    pourquoi:
+      fr: >-
+        Avec auth_tcp = "none" et le port TCP ouvert, n'importe qui sur le réseau peut créer, arrêter ou lire les
+        VM, et donc prendre la main sur l'hôte.
+      en: >-
+        With auth_tcp = "none" and the TCP port open, anyone on the network can create, stop or read VMs, and so
+        take over the host.
+    references:
+      - {ref: libvirt-libvirtd-conf, id: auth_tcp}
+      - {ref: libvirt-auth, id: "Server configuration"}
+    gravite: critique
+    fait: kvm.libvirtd.auth_tcp
+    quand: {fait: kvm.ecoute_tcp, op: eq, valeur: true}
+    test: {op: not_in, valeur: ["none"]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*auth_tcp' /etc/libvirt/libvirtd.conf /etc/libvirt/virtproxyd.conf"}
+      etapes:
+        fr: Mettre auth_tcp = "sasl" (avec un mécanisme chiffrant) ou fermer le port TCP, puis redémarrer le démon.
+        en: Set auth_tcp = "sasl" (with an encrypting mechanism) or close the TCP port, then restart the daemon.
+
+  - id: kvm.libvirt.tls_verification
+    objet: kvm_hote
+    titre:
+      fr: Certificats des clients libvirt TLS vérifiés
+      en: libvirt TLS client certificates verified
+    pourquoi:
+      fr: >-
+        tls_no_verify_certificate = 1 accepte un client dont le certificat ne se vérifie pas : TLS chiffre encore,
+        mais n'authentifie plus personne.
+      en: >-
+        tls_no_verify_certificate = 1 accepts a client whose certificate does not verify: TLS still encrypts but no
+        longer authenticates anyone.
+    references:
+      - {ref: libvirt-remote, id: tls_no_verify_certificate}
+      - {ref: libvirt-libvirtd-conf, id: tls_no_verify_certificate}
+    gravite: haute
+    fait: kvm.libvirtd.tls_no_verify_certificate
+    quand: {fait: kvm.ecoute_tls, op: eq, valeur: true}
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*tls_no_(verify|sanity)_certificate' /etc/libvirt/libvirtd.conf /etc/libvirt/virtproxyd.conf"}
+      etapes:
+        fr: Retirer tls_no_verify_certificate (défaut 0), puis redémarrer le démon ; délivrer un certificat client aux outils de gestion.
+        en: Remove tls_no_verify_certificate (default 0), then restart the daemon; issue a client certificate to the management tools.
+
+  - id: kvm.libvirt.tls_controles
+    objet: kvm_hote
+    titre:
+      fr: Contrôles du certificat serveur libvirt conservés
+      en: libvirt server certificate checks kept
+    pourquoi:
+      fr: >-
+        tls_no_sanity_certificate désactive les contrôles du certificat du serveur au démarrage : une erreur de
+        certificat (expiré, mauvais usage) passe inaperçue.
+      en: >-
+        tls_no_sanity_certificate disables the server certificate checks at startup: a certificate error (expired,
+        wrong usage) goes unnoticed.
+    references:
+      - {ref: libvirt-libvirtd-conf, id: tls_no_sanity_certificate}
+    gravite: basse
+    fait: kvm.libvirtd.tls_no_sanity_certificate
+    quand: {fait: kvm.ecoute_tls, op: eq, valeur: true}
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*tls_no_sanity_certificate' /etc/libvirt/libvirtd.conf /etc/libvirt/virtproxyd.conf"}
+      etapes:
+        fr: Retirer tls_no_sanity_certificate, corriger le certificat signalé au démarrage, puis redémarrer le démon.
+        en: Remove tls_no_sanity_certificate, fix the certificate reported at startup, then restart the daemon.
+
+  - id: kvm.libvirt.socket_local_authentifie
+    objet: kvm_hote
+    titre:
+      fr: Socket local de gestion libvirt authentifié
+      en: Local libvirt management socket authenticated
+    pourquoi:
+      fr: >-
+        auth_unix_rw = "none" laisse tout compte qui peut ouvrir le socket en écriture gérer les VM, ce qui vaut
+        les droits root sur l'hôte ; polkit (défaut des distributions) demande une autorisation.
+      en: >-
+        auth_unix_rw = "none" lets any account able to open the read-write socket manage VMs, which amounts to
+        root on the host; polkit (the distributions' default) asks for authorisation.
+    references:
+      - {ref: libvirt-auth, id: "UNIX socket PolicyKit auth"}
+      - {ref: libvirt-libvirtd-conf, id: auth_unix_rw}
+    gravite: haute
+    fait: kvm.libvirtd.auth_unix_rw
+    test: {op: not_in, valeur: ["none"]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -nE '^[[:space:]]*(auth_unix_rw|unix_sock_rw_perms|unix_sock_group)' /etc/libvirt/libvirtd.conf /etc/libvirt/virtqemud.conf"}
+      etapes:
+        fr: >-
+          Remettre auth_unix_rw = "polkit" (ou retirer la ligne), ou garder "none" seulement avec un socket en 0770
+          réservé à un groupe d'administrateurs (unix_sock_group), puis redémarrer le démon.
+        en: >-
+          Set auth_unix_rw back to "polkit" (or remove the line), or keep "none" only with a 0770 socket restricted
+          to an administrators group (unix_sock_group), then restart the daemon.

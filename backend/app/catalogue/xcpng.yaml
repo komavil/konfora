@@ -1,0 +1,536 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour XCP-ng / XenServer (pool et hôtes, via XenAPI), écrites par le projet. Les références
+# sont citées par leur seul titre de section ou nom de champ ; aucun texte n'en est recopié.
+# Étude : docs/etude/proxmox-xcpng.md.
+plateforme: xcpng
+version: "2026.12.1"
+objets:
+  xcp_pool: {fr: Pool XCP-ng, en: XCP-ng pool}
+  xcp_hote: {fr: Hôte XCP-ng, en: XCP-ng host}
+references:
+  xenapi-pool:
+    titre: XenAPI Reference — class pool
+    editeur: xapi-project
+    version: "XAPI 26.x (page consultée le 2026-12-28)"
+    url: https://xapi-project.github.io/xen-api/classes/pool.html
+    licence: non indiquée sur la page
+  xenapi-host:
+    titre: XenAPI Reference — class host
+    editeur: xapi-project
+    version: "XAPI 26.x (page consultée le 2026-12-28)"
+    url: https://xapi-project.github.io/xen-api/classes/host.html
+    licence: non indiquée sur la page
+  xcpng-docs:
+    titre: Documentation XCP-ng
+    editeur: Vates
+    version: "8.3 LTS (dépôt xcp-ng-org, 2026-12-24)"
+    url: https://docs.xcp-ng.org/
+    licence: non indiquée dans le dépôt
+
+regles:
+  # ------------------------------------------------------------------------------------------------ pool
+  - id: xcp.pool.tls_verification
+    objet: xcp_pool
+    titre:
+      fr: Vérification TLS entre les hôtes du pool
+      en: TLS verification between pool hosts
+    pourquoi:
+      fr: >-
+        Sans vérification, les hôtes d'un pool acceptent n'importe quel certificat de leurs pairs : un
+        intercepteur sur le réseau de gestion peut se faire passer pour le maître ou pour un membre.
+      en: >-
+        Without verification, pool hosts accept any certificate from their peers: an interceptor on the management
+        network can pose as the coordinator or a member.
+    references:
+      - {ref: xenapi-pool, id: tls_verification_enabled}
+      - {ref: xcpng-docs, id: "management/hosts-pools — Certificate verification"}
+    gravite: haute
+    fait: tls.verification
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "xe pool-enable-tls-verification"}
+      etapes:
+        fr: >-
+          Mettre d'abord tous les hôtes du pool en 8.3 ou plus, puis activer la vérification depuis le maître.
+        en: >-
+          First bring every pool host to 8.3 or later, then enable verification from the coordinator.
+      impact:
+        fr: >-
+          Opération sans retour simple : un hôte au certificat invalide ou d'une version plus ancienne ne
+          communique plus avec le pool.
+        en: >-
+          Not easily reversible: a host with an invalid certificate or an older version no longer talks to the
+          pool.
+
+  - id: xcp.pool.ha_actif
+    objet: xcp_pool
+    titre:
+      fr: Haute disponibilité activée sur un pool de plusieurs hôtes
+      en: High availability enabled on a multi-host pool
+    pourquoi:
+      fr: >-
+        Sans haute disponibilité, la panne d'un hôte laisse ses machines virtuelles arrêtées jusqu'à une
+        intervention manuelle.
+      en: >-
+        Without high availability, a host failure leaves its virtual machines down until someone steps in.
+    references:
+      - {ref: xenapi-pool, id: ha_enabled}
+      - {ref: xcpng-docs, id: "management/ha"}
+    gravite: moyenne
+    fait: ha.actif
+    quand: {fait: pool.hotes, op: ge, valeur: 2}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "xe pool-ha-enable heartbeat-sr-uuids=<SR_UUID>"}
+      etapes:
+        fr: Choisir un stockage partagé pour le battement de cœur, puis fixer la priorité de redémarrage des VM.
+        en: Pick a shared storage for the heartbeat, then set the VMs' restart priority.
+
+  - id: xcp.pool.ha_pannes_tolerees
+    objet: xcp_pool
+    titre:
+      fr: Haute disponibilité tolérant au moins une panne d'hôte
+      en: High availability tolerating at least one host failure
+    pourquoi:
+      fr: >-
+        Avec zéro panne tolérée, le pool ne garde aucune réserve pour redémarrer les machines protégées.
+      en: >-
+        With zero tolerated failures the pool keeps no spare capacity to restart protected machines.
+    references:
+      - {ref: xenapi-pool, id: ha_host_failures_to_tolerate}
+    gravite: basse
+    fait: ha.pannes_tolerees
+    quand: {fait: ha.actif, op: eq, valeur: true}
+    test: {op: ge, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "xe pool-param-set uuid=<pool-uuid> ha-host-failures-to-tolerate=1"}
+
+  - id: xcp.pool.ha_surcharge
+    objet: xcp_pool
+    titre:
+      fr: Pool non surchargé pour la haute disponibilité
+      en: Pool not overcommitted for high availability
+    pourquoi:
+      fr: >-
+        Un pool déclaré surchargé ne peut plus garantir le redémarrage des machines protégées après le nombre de
+        pannes prévu.
+      en: >-
+        A pool flagged as overcommitted can no longer guarantee restarting protected machines after the planned
+        number of failures.
+    references:
+      - {ref: xenapi-pool, id: ha_overcommitted}
+    gravite: moyenne
+    fait: ha.surcharge
+    quand: {fait: ha.actif, op: eq, valeur: true}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Ajouter de la capacité, réduire les VM protégées ou leurs réservations mémoire.
+        en: Add capacity, or reduce the protected VMs or their memory reservations.
+
+  - id: xcp.pool.wlb_certificat
+    objet: xcp_pool
+    titre:
+      fr: Certificat du service d'équilibrage vérifié
+      en: Workload balancing certificate verified
+    pourquoi:
+      fr: >-
+        Le pool envoie ses identifiants au serveur d'équilibrage de charge ; sans vérification du certificat, un
+        faux serveur les recueille.
+      en: >-
+        The pool sends its credentials to the workload balancing server; without certificate verification a fake
+        server collects them.
+    references:
+      - {ref: xenapi-pool, id: wlb_verify_cert}
+    gravite: moyenne
+    fait: wlb.verification_certificat
+    quand: {fait: wlb.actif, op: eq, valeur: true}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Installer l'autorité du serveur d'équilibrage dans le pool, puis activer la vérification du certificat.
+        en: Install the balancing server's authority in the pool, then enable certificate verification.
+
+  # ------------------------------------------------------------------------------------------------ hôtes
+  - id: xcp.hote.version_supportee
+    objet: xcp_hote
+    titre:
+      fr: Version d'XCP-ng encore maintenue
+      en: XCP-ng release still maintained
+    pourquoi:
+      fr: >-
+        Les versions antérieures à la 8.3 ne reçoivent plus de correctifs : toute faille découverte reste ouverte.
+      en: >-
+        Releases older than 8.3 no longer receive fixes: any newly found flaw stays open.
+    references:
+      - {ref: xcpng-docs, id: "management/updates — Support cycle"}
+      - {ref: xenapi-host, id: software_version}
+    gravite: haute
+    fait: version.produit_version
+    quand: {fait: version.produit, op: regex, valeur: "(?i)xcp"}
+    test: {op: regex, valeur: "^(8\\.3|9\\.|[1-9][0-9]\\.)"}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Planifier la mise à niveau du pool vers la version LTS en cours (8.3), maître en premier.
+        en: Plan the pool upgrade to the current LTS release (8.3), coordinator first.
+      redemarrage: true
+
+  - id: xcp.hote.port80_ferme
+    objet: xcp_hote
+    titre:
+      fr: Port HTTP 80 fermé
+      en: HTTP port 80 closed
+    pourquoi:
+      fr: >-
+        Le port 80 ne sert plus aux échanges internes ; ouvert, il expose un service en clair sur l'interface de
+        gestion sans nécessité.
+      en: >-
+        Port 80 is no longer used internally; left open it exposes a clear-text service on the management
+        interface for no reason.
+    references:
+      - {ref: xenapi-host, id: https_only}
+      - {ref: xcpng-docs, id: "management/hosts-pools — Restrict port 80 (HTTPS only)"}
+    gravite: moyenne
+    fait: http.port80_ferme
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: xcp.https_only
+      params: {valeur: true}
+      commandes:
+        - {langage: sh, texte: "xe pool-param-set uuid=<pool-uuid> https-only=true"}
+      impact:
+        fr: >-
+          Un outil qui joint encore l'hôte en HTTP sur le port 80 échoue. La fermeture ne vaut que pour IPv4 : le
+          port 80 reste ouvert en IPv6 sous 8.3.
+        en: >-
+          A tool still reaching the host over HTTP on port 80 fails. Only IPv4 is closed: port 80 stays open over
+          IPv6 on 8.3.
+
+  - id: xcp.hote.ssl_legacy
+    objet: xcp_hote
+    titre:
+      fr: Ancien SSL refusé
+      en: Legacy SSL refused
+    pourquoi:
+      fr: >-
+        Le mode « ssl_legacy » accepte SSLv3 et des suites anciennes, cassables, pour les connexions entrantes et
+        sortantes de l'hôte.
+      en: >-
+        The "ssl_legacy" mode accepts SSLv3 and old, breakable suites for the host's incoming and outgoing
+        connections.
+    references:
+      - {ref: xenapi-host, id: ssl_legacy}
+    gravite: haute
+    fait: tls.ssl_legacy
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: xcp.ssl_legacy
+      params: {valeur: false}
+      commandes:
+        - {langage: sh, texte: "xe pool-disable-ssl-legacy"}
+      impact:
+        fr: >-
+          Le service TLS de l'hôte redémarre (moins d'une seconde) : les connexions ouvertes sont coupées, les
+          sessions d'API restent valides. Un client très ancien ne pourra plus se connecter.
+        en: >-
+          The host's TLS service restarts (under a second): open connections drop, API sessions stay valid. A very
+          old client can no longer connect.
+
+  - id: xcp.hote.syslog_distant
+    objet: xcp_hote
+    titre:
+      fr: Journaux envoyés à un serveur syslog central
+      en: Logs sent to a central syslog server
+    pourquoi:
+      fr: >-
+        Des journaux gardés seulement sur l'hôte disparaissent avec lui et peuvent être effacés par un attaquant
+        qui en prend le contrôle.
+      en: >-
+        Logs kept only on the host vanish with it and can be wiped by an attacker who takes it over.
+    references:
+      - {ref: xenapi-host, id: logging}
+      - {ref: xcpng-docs, id: "guides/logs — Remote syslog"}
+    gravite: moyenne
+    fait: journal.syslog_distant
+    test: {op: not_empty}
+    parametres:
+      serveur: {type: texte, defaut: "", libelle: {fr: Serveur syslog (nom ou IP), en: Syslog server (name or IP)}}
+    correction:
+      mode: api
+      action: xcp.syslog_distant
+      params: {destination: $serveur}
+      commandes:
+        - {langage: sh, texte: "xe host-param-set uuid={ref} logging:syslog_destination={serveur}"}
+        - {langage: sh, texte: "xe host-syslog-reconfigure host-uuid={ref}"}
+      etapes:
+        fr: Renseigner d'abord le serveur syslog dans le profil d'audit (paramètre « serveur »).
+        en: First set the syslog server in the audit profile ("serveur" parameter).
+
+  - id: xcp.hote.ntp_synchronise
+    objet: xcp_hote
+    titre:
+      fr: Horloge synchronisée par NTP
+      en: Clock synchronised by NTP
+    pourquoi:
+      fr: >-
+        La coordination XAPI, la migration à chaud, la haute disponibilité, la corrélation des journaux et
+        l'heure initiale des invités Windows dépendent d'horloges justes.
+      en: >-
+        XAPI coordination, live migration, high availability, log correlation and Windows guests' initial time
+        depend on correct clocks.
+    references:
+      - {ref: xenapi-host, id: get_ntp_synchronized}
+      - {ref: xcpng-docs, id: "management/hosts-pools — Time synchronization (NTP)"}
+    gravite: haute
+    fait: ntp.synchronise
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "systemctl restart chronyd"}
+        - {langage: sh, texte: "chronyc sources"}
+      etapes:
+        fr: Vérifier les serveurs de /etc/chrony.conf (ou le menu NTP de xsconsole) et le flux UDP 123.
+        en: Check the servers in /etc/chrony.conf (or the xsconsole NTP menu) and UDP 123 reachability.
+
+  - id: xcp.hote.ntp_actif
+    objet: xcp_hote
+    titre:
+      fr: NTP non désactivé
+      en: NTP not disabled
+    pourquoi:
+      fr: Avec NTP désactivé, l'horloge de l'hôte dérive sans correction.
+      en: With NTP disabled the host clock drifts without correction.
+    references:
+      - {ref: xenapi-host, id: ntp_mode}
+    gravite: moyenne
+    fait: ntp.mode
+    test: {op: ne, valeur: Disabled}
+    correction:
+      mode: manuel
+      etapes:
+        fr: "xsconsole → Network and Management Interface → NTP : choisir des serveurs (DHCP, usine ou personnalisés)."
+        en: "xsconsole → Network and Management Interface → NTP: choose servers (DHCP, factory or custom)."
+
+  - id: xcp.hote.ssh_coupe
+    objet: xcp_hote
+    titre:
+      fr: SSH coupé hors intervention
+      en: SSH off outside maintenance
+    pourquoi:
+      fr: >-
+        Le compte root est le seul compte de l'hôte : un SSH ouvert en permanence offre une prise directe sur
+        dom0. XCP-ng 9 le coupe par défaut et ne le rallume que si XAPI ne répond plus.
+      en: >-
+        root is the host's only account: a permanently open SSH gives a direct hold on dom0. XCP-ng 9 turns it off
+        by default and only brings it back when XAPI stops responding.
+    references:
+      - {ref: xenapi-host, id: ssh_enabled}
+      - {ref: xcpng-docs, id: "releases/release-9-0 — More restricted appliance"}
+      - {ref: xcpng-docs, id: "management/users-permissions — Host level: the root account"}
+    gravite: moyenne
+    fait: ssh.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: api
+      action: xcp.ssh_desactiver
+      params: {}
+      etapes:
+        fr: xsconsole → Remote Service Configuration → Disable Remote Shell (ou « Disable SSH » dans XO Lite).
+        en: xsconsole → Remote Service Configuration → Disable Remote Shell (or "Disable SSH" in XO Lite).
+      impact:
+        fr: >-
+          Les sessions SSH ouvertes et les outils qui passent par SSH (sauvegardes de dom0, scripts, supervision)
+          s'arrêtent. Le rallumer ensuite par XO Lite, xsconsole ou « xe host-enable-ssh ».
+        en: >-
+          Open SSH sessions and tools that use SSH (dom0 backups, scripts, monitoring) stop. Turn it back on with
+          XO Lite, xsconsole or "xe host-enable-ssh".
+
+  - id: xcp.hote.ssh_delai
+    objet: xcp_hote
+    titre:
+      fr: SSH coupé automatiquement après un délai
+      en: SSH turned off automatically after a delay
+    pourquoi:
+      fr: >-
+        Un SSH ouvert pour une intervention et oublié reste exposé ; un délai de coupure le referme seul.
+      en: >-
+        SSH opened for maintenance and forgotten stays exposed; a timeout closes it on its own.
+    references:
+      - {ref: xenapi-host, id: ssh_enabled_timeout}
+    gravite: basse
+    fait: ssh.delai_coupure
+    quand: {fait: ssh.actif, op: eq, valeur: true}
+    test: {op: between, valeur: [1, $delai]}
+    parametres:
+      delai: {type: entier, defaut: 3600, min: 60, max: 172800,
+              libelle: {fr: Délai maximal en secondes, en: Maximum delay in seconds}}
+    correction:
+      mode: api
+      action: xcp.ssh_delai
+      params: {valeur: $delai}
+      impact:
+        fr: SSH se coupera seul à l'échéance, sessions ouvertes comprises.
+        en: SSH will turn itself off at the deadline, open sessions included.
+
+  - id: xcp.hote.certificat_autosigne
+    objet: xcp_hote
+    titre:
+      fr: Certificat TLS de l'hôte émis par une autorité
+      en: Host TLS certificate issued by an authority
+    pourquoi:
+      fr: >-
+        Le certificat d'installation est auto-signé : les clients doivent le vérifier à la main ou l'accepter à
+        l'aveugle, et une interception passe inaperçue.
+      en: >-
+        The installation certificate is self-signed: clients must check it by hand or accept it blindly, and an
+        interception goes unnoticed.
+    references:
+      - {ref: xcpng-docs, id: "guides/TLS-certificates-xcpng"}
+      - {ref: xenapi-host, id: get_server_certificate}
+    gravite: moyenne
+    fait: certificat.autosigne
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "xe host-server-certificate-install certificate=<certificat> private-key=<clé> certificate-chain=<chaîne>"}
+      impact:
+        fr: >-
+          Le service TLS de XAPI redémarre ; les outils qui avaient épinglé l'ancien certificat (dont konfora et Xen
+          Orchestra) doivent approuver le nouveau.
+        en: >-
+          The XAPI TLS service restarts; tools that pinned the old certificate (konfora and Xen Orchestra included)
+          must approve the new one.
+
+  - id: xcp.hote.certificat_expiration
+    objet: xcp_hote
+    titre:
+      fr: Certificat TLS de l'hôte valide encore longtemps
+      en: Host TLS certificate valid for long enough
+    pourquoi:
+      fr: Un certificat expiré bloque les clients qui le vérifient, et la vérification TLS entre hôtes du pool.
+      en: An expired certificate breaks clients that verify it, and TLS verification between pool hosts.
+    references:
+      - {ref: xcpng-docs, id: "guides/TLS-certificates-xcpng"}
+      - {ref: xenapi-host, id: get_server_certificate}
+    gravite: haute
+    fait: certificat.jours_restants
+    test: {op: ge, valeur: $jours}
+    parametres:
+      jours: {type: entier, defaut: 30, min: 1, max: 365,
+              libelle: {fr: Jours de validité restants minimum, en: Minimum remaining validity days}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "xe host-server-certificate-install certificate=<certificat> private-key=<clé> certificate-chain=<chaîne>"}
+      etapes:
+        fr: Renouveler le certificat auprès de l'autorité, ou régénérer l'auto-signé (xe host-reset-server-certificate).
+        en: Renew the certificate with the authority, or regenerate the self-signed one (xe host-reset-server-certificate).
+
+  - id: xcp.hote.certificat_cle
+    objet: xcp_hote
+    titre:
+      fr: Clé RSA du certificat d'au moins 2048 bits
+      en: Certificate RSA key of at least 2048 bits
+    pourquoi:
+      fr: Une clé RSA plus courte ne protège plus l'échange TLS face aux moyens de calcul actuels.
+      en: A shorter RSA key no longer protects the TLS exchange against current computing power.
+    references:
+      - {ref: xenapi-host, id: get_server_certificate}
+    gravite: moyenne
+    fait: certificat.cle_bits
+    quand: {fait: certificat.cle_type, op: eq, valeur: rsa}
+    test: {op: ge, valeur: $bits}
+    parametres:
+      bits: {type: entier, defaut: 2048, min: 2048, max: 8192,
+             libelle: {fr: Taille minimale de clé RSA, en: Minimum RSA key size}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Émettre un certificat avec une clé RSA de 3072 bits ou ECDSA et l'installer (xe host-server-certificate-install).
+        en: Issue a certificate with a 3072-bit RSA or ECDSA key and install it (xe host-server-certificate-install).
+
+  - id: xcp.hote.certificat_signature
+    objet: xcp_hote
+    titre:
+      fr: Certificat non signé en SHA-1 ou MD5
+      en: Certificate not signed with SHA-1 or MD5
+    pourquoi:
+      fr: Une signature SHA-1 ou MD5 peut être contrefaite ; les clients récents la refusent.
+      en: A SHA-1 or MD5 signature can be forged; recent clients refuse it.
+    references:
+      - {ref: xenapi-host, id: get_server_certificate}
+    gravite: moyenne
+    fait: certificat.signature_hachage
+    test: {op: not_in, valeur: [sha1, md5]}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Réémettre le certificat avec une signature SHA-256 ou plus, puis l'installer.
+        en: Reissue the certificate with a SHA-256 or stronger signature, then install it.
+
+  - id: xcp.hote.consignes_en_attente
+    objet: xcp_hote
+    titre:
+      fr: Aucune action obligatoire en attente après mise à jour
+      en: No mandatory action pending after an update
+    pourquoi:
+      fr: >-
+        Tant que les actions exigées par une mise à jour (redémarrage de l'hôte ou du service) ne sont pas faites,
+        le correctif n'est pas actif. Sous XCP-ng ce champ reste vide : règle propre à XenServer.
+      en: >-
+        Until the actions required by an update (host or service restart) are done, the fix is not active. On
+        XCP-ng this field stays empty: XenServer-only rule.
+    references:
+      - {ref: xenapi-host, id: pending_guidances}
+      - {ref: xcpng-docs, id: "management/updates — When to reboot?"}
+    gravite: moyenne
+    fait: maj.consignes_en_attente
+    quand: {fait: version.produit, op: not_regex, valeur: "(?i)xcp"}
+    test: {op: empty}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Évacuer l'hôte puis appliquer les actions demandées (redémarrage de l'hôte ou de la pile de gestion).
+        en: Evacuate the host, then apply the requested actions (host or toolstack restart).
+      redemarrage: true
+
+  - id: xcp.hote.auth_externe
+    objet: xcp_hote
+    titre:
+      fr: Pas d'authentification externe XAPI sous XCP-ng
+      en: No XAPI external authentication on XCP-ng
+    pourquoi:
+      fr: >-
+        L'authentification Active Directory de XAPI est dépréciée sous XCP-ng : la gestion des personnes passe par
+        Xen Orchestra, sans toucher à dom0.
+      en: >-
+        XAPI Active Directory authentication is deprecated on XCP-ng: people are managed in Xen Orchestra, without
+        touching dom0.
+    references:
+      - {ref: xcpng-docs, id: "management/users-permissions — Host level: the root account"}
+      - {ref: xenapi-host, id: external_auth_type}
+    gravite: basse
+    fait: auth.externe
+    quand: {fait: version.produit, op: regex, valeur: "(?i)xcp"}
+    test: {op: empty}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Recréer les accès dans Xen Orchestra, puis désactiver l'authentification externe du pool.
+        en: Recreate the access in Xen Orchestra, then disable the pool's external authentication.
+      impact:
+        fr: Les comptes de l'annuaire ne peuvent plus se connecter directement à XAPI.
+        en: Directory accounts can no longer log in to XAPI directly.

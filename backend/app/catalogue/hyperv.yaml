@@ -1,0 +1,299 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour les hôtes Hyper-V (Windows Server 2022 / 2025, hôte seul ou nœud de cluster), à partir des
+# faits produits par collecteurs/windows-hyperv.ps1. Le système hôte lui-même est évalué par windows.yaml (objet
+# windows_hote du même serveur). Références citées par identifiant ou intitulé de section ; rien n'est recopié.
+# Sources et correspondances vérifiées : docs/etude/windows-hyperv.md.
+plateforme: hyperv
+version: "2026.12.1"
+objets:
+  hyperv_hote: {fr: Hôte Hyper-V, en: Hyper-V host}
+references:
+  ms-learn-hyperv-securite:
+    titre: Plan for Hyper-V security in Windows Server
+    editeur: Microsoft Learn
+    version: "mise à jour 2025-10-28"
+    url: https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/plan/plan-hyper-v-security-in-windows-server
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-migration:
+    titre: Set up hosts for live migration without Failover Clustering
+    editeur: Microsoft Learn
+    version: "mise à jour 2025-10-28"
+    url: https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/deploy/set-up-hosts-for-live-migration-without-failover-clustering
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-gen2:
+    titre: Generation 2 virtual machine security settings for Hyper-V
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/learn-more/generation-2-virtual-machine-security-settings-for-hyper-v
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-integration:
+    titre: Manage Hyper-V Integration Services
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/manage/manage-hyper-v-integration-services
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-dda:
+    titre: Plan for deploying devices by using Discrete Device Assignment
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/plan/plan-for-deploying-devices-using-discrete-device-assignment
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-cluster-securitylevel:
+    titre: Clusters SecurityLevel (propriété commune du cluster)
+    editeur: Microsoft Learn
+    version: "documentation archivée, consultée le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/previous-versions/windows/desktop/mscs/clusters-securitylevel
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  anssi-essentiels-serveur-membre:
+    titre: "Les Essentiels de l'ANSSI — Windows Server : sécurisation initiale d'un serveur membre"
+    editeur: ANSSI
+    version: "v1.0 (10/2025)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/anssi_essentiels_serveur-Windows-membre-AD-DS_v1.0.pdf
+    licence: "non indiquée sur le document ; sections citées seulement"
+
+regles:
+  # ------------------------------------------------------------------------------------- migration dynamique
+  - id: hyv.migration.kerberos
+    objet: hyperv_hote
+    titre: {fr: Migration dynamique authentifiée par Kerberos, en: Live migration authenticated with Kerberos}
+    pourquoi:
+      fr: 'CredSSP oblige à ouvrir une session sur l''hôte source et y délègue les identifiants ; Kerberos avec délégation contrainte évite ce dépôt d''identifiants, et c''est la seule voie possible quand Credential Guard est actif (Windows Server 2025).'
+      en: 'CredSSP requires signing in to the source host and delegates credentials there; Kerberos with constrained delegation avoids leaving credentials, and is the only option when Credential Guard is on (Windows Server 2025).'
+    references:
+      - {ref: ms-learn-migration, id: "Consider options for authentication and networking"}
+      - {ref: ms-learn-migration, id: "Upgrading to Windows Server 2025"}
+    gravite: moyenne
+    fait: hyperv.migration.authentification
+    quand: {fait: hyperv.migration.active, op: eq, valeur: true}
+    test: {op: eq, valeur: Kerberos}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Configurer d''abord la délégation contrainte des comptes ordinateurs (services cifs et Microsoft Virtual System Migration Service, vers chaque hôte de destination), attendre la réplication AD, puis passer l''hôte en Kerberos.'
+        en: 'First configure constrained delegation on the computer accounts (cifs and Microsoft Virtual System Migration Service, towards each destination host), wait for AD replication, then switch the host to Kerberos.'
+      commandes:
+        - {langage: powershell, texte: "Set-VMHost -VirtualMachineMigrationAuthenticationType Kerberos"}
+      impact:
+        fr: 'Sans délégation contrainte configurée, les migrations dynamiques échouent.'
+        en: 'Without constrained delegation configured, live migrations fail.'
+
+  - id: hyv.migration.reseaux
+    objet: hyperv_hote
+    titre: {fr: Migration dynamique limitée à des réseaux dédiés, en: Live migration restricted to dedicated networks}
+    pourquoi:
+      fr: 'Le trafic de migration (mémoire des VM) n''est pas chiffré ; il doit passer par un réseau privé dédié et non par n''importe quelle carte.'
+      en: 'Migration traffic (VM memory) is not encrypted; it must use a dedicated private network, not any adapter.'
+    references:
+      - {ref: ms-learn-migration, id: "Network preference"}
+      - {ref: ms-learn-hyperv-securite, id: "Use a secure network — live migration"}
+    gravite: haute
+    fait: hyperv.migration.tous_reseaux
+    quand: {fait: hyperv.migration.active, op: eq, valeur: true}
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Add-VMMigrationNetwork 198.51.100.0/24"}
+        - {langage: powershell, texte: "Set-VMHost -UseAnyNetworkForMigration $false"}
+      etapes:
+        fr: 'Remplacer 198.51.100.0/24 par le sous-réseau dédié aux migrations (VLAN isolé), déclaré sur chaque hôte ; dans un cluster, choisir les réseaux de migration dans le Gestionnaire du cluster de basculement.'
+        en: 'Replace 198.51.100.0/24 with the subnet dedicated to migrations (isolated VLAN), declared on every host; in a cluster, choose migration networks in Failover Cluster Manager.'
+      impact:
+        fr: 'Si le sous-réseau déclaré n''est pas joignable entre les hôtes, les migrations échouent.'
+        en: 'If the declared subnet is not reachable between hosts, migrations fail.'
+
+  # --------------------------------------------------------------------------------------------------- hôte
+  - id: hyv.hote.server_core
+    objet: hyperv_hote
+    titre: {fr: Hôte Hyper-V installé en Server Core, en: Hyper-V host installed as Server Core}
+    pourquoi:
+      fr: 'L''installation minimale réduit les composants exposés et le nombre de correctifs à appliquer sur la partition parente.'
+      en: 'The minimal installation reduces exposed components and the number of updates on the parent partition.'
+    references:
+      - {ref: ms-learn-hyperv-securite, id: "Keep the host OS secure — minimum installation option"}
+      - {ref: anssi-essentiels-serveur-membre, id: "§2 Installation du système (server core)"}
+    gravite: basse
+    fait: hyperv.installation
+    test: {op: eq, valeur: Server Core}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Le mode d''installation ne se change pas sur place ; réinstaller l''hôte en Server Core lors d''un renouvellement, après avoir déplacé ses VM.'
+        en: 'The installation option cannot be changed in place; reinstall the host as Server Core at renewal time, after moving its VMs away.'
+      impact:
+        fr: 'Réinstallation complète de l''hôte.'
+        en: 'Full host reinstallation.'
+
+  - id: hyv.hote.chemins
+    objet: hyperv_hote
+    titre: {fr: VM et disques virtuels hors du volume système, en: VMs and virtual disks off the system volume}
+    pourquoi:
+      fr: 'Garder les VM sur le volume système mêle données et système, complique la protection des fichiers et peut saturer le disque de démarrage.'
+      en: 'Keeping VMs on the system volume mixes data and system, complicates file protection and can fill the boot disk.'
+    references:
+      - {ref: anssi-essentiels-serveur-membre, id: "§3 données hors du disque système"}
+      - {ref: ms-learn-hyperv-securite, id: "Store virtual hard disks and snapshot files in a secure location"}
+    gravite: basse
+    fait: hyperv.chemins_sur_systeme
+    test: {op: eq, valeur: false}
+    parametres:
+      chemin: {type: texte, defaut: "D:\\Hyper-V", libelle: {fr: Dossier des VM, en: VM folder}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-VMHost -VirtualMachinePath {chemin} -VirtualHardDiskPath {chemin}"}
+      etapes:
+        fr: 'Le réglage vaut pour les nouvelles VM ; déplacer les VM existantes par un déplacement de stockage (Move-VMStorage).'
+        en: 'The setting applies to new VMs; move existing VMs with a storage migration (Move-VMStorage).'
+
+  # ---------------------------------------------------------------------------------------------------- VM
+  - id: hyv.vm.generation1
+    objet: hyperv_hote
+    titre: {fr: Aucune VM de génération 1, en: No generation 1 VM}
+    pourquoi:
+      fr: 'Les VM de génération 1 n''ont ni démarrage sécurisé ni TPM virtuel ; la génération 2 est recommandée pour tout système invité compatible.'
+      en: 'Generation 1 VMs have neither Secure Boot nor a virtual TPM; generation 2 is recommended for every supported guest.'
+    references:
+      - {ref: ms-learn-hyperv-securite, id: "Create generation 2 virtual machines"}
+    gravite: basse
+    fait: vm.generation1
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'La liste des VM concernées figure dans le fait vm.generation1.noms. Une VM ne change pas de génération : recréer une VM de génération 2 et y migrer le système (outil de conversion MBR vers GPT de l''invité, ou réinstallation).'
+        en: 'The affected VMs are listed in the vm.generation1.noms fact. A VM cannot change generation: create a generation 2 VM and move the system to it (guest MBR to GPT conversion tool, or reinstall).'
+      impact:
+        fr: 'Arrêt de la VM pendant la bascule.'
+        en: 'VM downtime during the switch.'
+
+  - id: hyv.vm.demarrage_securise
+    objet: hyperv_hote
+    titre: {fr: Démarrage sécurisé actif sur les VM de génération 2, en: Secure Boot on for generation 2 VMs}
+    pourquoi:
+      fr: 'Le démarrage sécurisé empêche un chargeur ou un pilote de démarrage non signé (rootkit) de s''exécuter dans la VM.'
+      en: 'Secure Boot prevents an unsigned boot loader or boot driver (rootkit) from running in the VM.'
+    references:
+      - {ref: ms-learn-hyperv-securite, id: "Enable Secure Boot"}
+      - {ref: ms-learn-gen2, id: "Secure Boot"}
+    gravite: haute
+    fait: vm.sans_demarrage_securise
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-VMFirmware -VMName 'NOM-DE-LA-VM' -EnableSecureBoot On"}
+        - {langage: powershell, texte: "Set-VMFirmware -VMName 'NOM-DE-LA-VM' -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority"}
+      etapes:
+        fr: 'Liste des VM dans le fait vm.sans_demarrage_securise.noms ; VM éteinte. Première commande pour un invité Windows, seconde (modèle « Microsoft UEFI Certificate Authority ») pour un invité Linux.'
+        en: 'VMs are listed in the vm.sans_demarrage_securise.noms fact; VM powered off. First command for a Windows guest, second (Microsoft UEFI Certificate Authority template) for a Linux guest.'
+      impact:
+        fr: 'Une VM dont le chargeur n''est pas signé ne démarre plus ; arrêt de la VM nécessaire.'
+        en: 'A VM with an unsigned loader no longer boots; the VM must be powered off.'
+
+  - id: hyv.vm.tpm
+    objet: hyperv_hote
+    titre: {fr: TPM virtuel sur les VM de génération 2, en: Virtual TPM on generation 2 VMs}
+    pourquoi:
+      fr: 'Le TPM virtuel permet BitLocker, Credential Guard et la mesure du démarrage dans l''invité.'
+      en: 'The virtual TPM enables BitLocker, Credential Guard and measured boot in the guest.'
+    references:
+      - {ref: ms-learn-gen2, id: "Encryption support (virtual TPM)"}
+      - {ref: anssi-essentiels-serveur-membre, id: "§1 TPMv2 matériel ou virtuel, UEFI Secure Boot"}
+    gravite: moyenne
+    fait: vm.sans_tpm
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-VMKeyProtector -VMName 'NOM-DE-LA-VM' -NewLocalKeyProtector"}
+        - {langage: powershell, texte: "Enable-VMTPM -VMName 'NOM-DE-LA-VM'"}
+      etapes:
+        fr: 'Liste des VM dans le fait vm.sans_tpm.noms ; VM éteinte. Hors infrastructure protégée (guarded fabric), le protecteur de clé local dépend des certificats « Shielded VM Local Certificates » de l''hôte : les exporter vers les autres hôtes avant toute migration.'
+        en: 'VMs are listed in the vm.sans_tpm.noms fact; VM powered off. Outside a guarded fabric, the local key protector depends on the host''s "Shielded VM Local Certificates": export them to the other hosts before any migration.'
+      impact:
+        fr: 'Sans ces certificats sur l''hôte de destination, la VM ne démarre plus après migration ou restauration.'
+        en: 'Without these certificates on the destination host, the VM no longer starts after migration or restore.'
+
+  - id: hyv.vm.service_invite
+    objet: hyperv_hote
+    titre: {fr: Interface de services d'invité désactivée, en: Guest Service Interface disabled}
+    pourquoi:
+      fr: 'Ce service d''intégration permet à l''hôte de copier des fichiers dans la VM sans passer par le réseau ; désactivé par défaut, il ne doit être activé qu''au besoin.'
+      en: 'This integration service lets the host copy files into the VM without the network; off by default, it should only be enabled when needed.'
+    references:
+      - {ref: ms-learn-integration, id: "Hyper-V Guest Service Interface"}
+    gravite: moyenne
+    fait: vm.service_invite_actif
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-VMIntegrationService -VMName 'NOM-DE-LA-VM' | Where-Object Id -like '*6C09BB55-D683-4DA0-8931-C9BF705F6480' | Disable-VMIntegrationService"}
+      etapes:
+        fr: 'Liste des VM dans le fait vm.service_invite_actif.noms.'
+        en: 'VMs are listed in the vm.service_invite_actif.noms fact.'
+      impact:
+        fr: 'Copy-VMFile ne fonctionne plus vers ces VM.'
+        en: 'Copy-VMFile no longer works towards these VMs.'
+
+  - id: hyv.vm.imbrication
+    objet: hyperv_hote
+    titre: {fr: Virtualisation imbriquée désactivée, en: Nested virtualization disabled}
+    pourquoi:
+      fr: 'Exposer les extensions de virtualisation à une VM ajoute un hyperviseur invité à la surface d''attaque ; à réserver aux besoins avérés hors production.'
+      en: 'Exposing virtualization extensions to a VM adds a guest hypervisor to the attack surface; keep it for real needs outside production.'
+    references:
+      - {ref: ms-learn-hyperv-securite, id: "Don't enable nesting in your production environment"}
+    gravite: moyenne
+    fait: vm.imbrication
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-VMProcessor -VMName 'NOM-DE-LA-VM' -ExposeVirtualizationExtensions $false"}
+      etapes:
+        fr: 'Liste des VM dans le fait vm.imbrication.noms ; VM éteinte.'
+        en: 'VMs are listed in the vm.imbrication.noms fact; VM powered off.'
+      impact:
+        fr: 'Les hyperviseurs ou conteneurs isolés lancés dans ces VM ne démarrent plus.'
+        en: 'Hypervisors or isolated containers running in these VMs no longer start.'
+
+  - id: hyv.vm.peripheriques
+    objet: hyperv_hote
+    titre: {fr: Pas d'attribution directe de périphérique (DDA), en: No Discrete Device Assignment (DDA)}
+    pourquoi:
+      fr: 'Un périphérique PCIe attribué à une VM lui donne un accès matériel direct ; à réserver à des besoins précis et à du matériel de confiance.'
+      en: 'A PCIe device assigned to a VM gives it direct hardware access; keep it for specific needs and trusted hardware.'
+    references:
+      - {ref: ms-learn-hyperv-securite, id: "Only enable Discrete Device Assignment if needed"}
+      - {ref: ms-learn-dda, id: "VM and guest security"}
+    gravite: basse
+    fait: vm.peripheriques_attribues
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Liste des VM dans le fait vm.peripheriques_attribues.noms. Si l''attribution est justifiée, déclarer une exception ; sinon retirer le périphérique (Remove-VMAssignableDevice, VM éteinte) et le rendre à l''hôte (Mount-VMHostAssignableDevice).'
+        en: 'VMs are listed in the vm.peripheriques_attribues.noms fact. If the assignment is justified, record an exception; otherwise remove the device (Remove-VMAssignableDevice, VM powered off) and return it to the host (Mount-VMHostAssignableDevice).'
+
+  # ------------------------------------------------------------------------------------------------- cluster
+  - id: hyv.cluster.securite_comm
+    objet: hyperv_hote
+    titre: {fr: Messages internes du cluster signés ou chiffrés, en: Intra-cluster messages signed or encrypted}
+    pourquoi:
+      fr: 'Le niveau « texte clair » laisse modifier les messages échangés entre nœuds ; la signature (défaut) ou le chiffrement les protège.'
+      en: 'The clear-text level lets messages between nodes be tampered with; signing (default) or encryption protects them.'
+    references:
+      - {ref: ms-learn-cluster-securitylevel, id: SecurityLevel}
+    gravite: basse
+    fait: cluster.securite_comm
+    quand: {fait: cluster.membre, op: eq, valeur: true}
+    test: {op: ge, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "(Get-Cluster).SecurityLevel = 1"}
+      etapes:
+        fr: '1 = signé, 2 = chiffré (coût processeur plus élevé sur les nœuds).'
+        en: '1 = signed, 2 = encrypted (higher CPU cost on the nodes).'

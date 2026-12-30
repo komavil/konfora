@@ -1,0 +1,778 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour Proxmox VE (datacenter et nœuds), écrites par le projet. Les références sont citées par
+# leur seul numéro de section ; aucun texte n'en est recopié. Étude : docs/etude/proxmox-xcpng.md.
+plateforme: proxmox
+version: "2026.12.1"
+objets:
+  pve_cluster: {fr: Datacenter Proxmox VE, en: Proxmox VE datacenter}
+  pve_noeud: {fr: Nœud Proxmox VE, en: Proxmox VE node}
+references:
+  pve-admin-guide:
+    titre: Proxmox VE Administration Guide
+    editeur: Proxmox Server Solutions GmbH
+    version: "9.3.1"
+    url: https://pve.proxmox.com/pve-docs/pve-admin-guide.html
+    licence: GNU Free Documentation License (annexe H du guide)
+  pve-api:
+    titre: Proxmox VE API Viewer (schéma apidoc.js)
+    editeur: Proxmox Server Solutions GmbH
+    version: "9.3"
+    url: https://pve.proxmox.com/pve-docs/api-viewer/
+    licence: non indiquée sur la page
+
+regles:
+  # ------------------------------------------------------------------------------------------------ datacenter
+  - id: pve.cluster.parefeu_actif
+    objet: pve_cluster
+    titre:
+      fr: Pare-feu du datacenter activé
+      en: Datacenter firewall enabled
+    pourquoi:
+      fr: >-
+        Le pare-feu intégré est coupé à l'installation : tant qu'il l'est, aucune règle (ni celles du datacenter, ni
+        celles des nœuds et des invités) n'est appliquée, et l'interface, SSH et les ports de console restent
+        joignables depuis n'importe quel réseau.
+      en: >-
+        The built-in firewall is off after installation: while it is, no rule (datacenter, node or guest) is
+        enforced and the web interface, SSH and console ports stay reachable from any network.
+    references:
+      - {ref: pve-admin-guide, id: "13.2.1 Cluster Wide Setup"}
+      - {ref: pve-api, id: "/cluster/firewall/options enable"}
+    gravite: haute
+    fait: parefeu.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: pve.parefeu_cluster
+      params: {cle: enable, valeur: true}
+      commandes:
+        - {langage: sh, texte: "pvesh set /cluster/firewall/options --enable 1"}
+      impact:
+        fr: >-
+          À l'activation, la politique d'entrée s'applique à tous les nœuds : seuls restent admis le trafic déjà
+          établi et, depuis les hôtes de gestion (alias local_network ou IPSet management), l'interface 8006, SSH 22,
+          les consoles 5900-5999, SPICE 3128 et la migration. Un poste d'administration, une supervision ou konfora
+          situés hors de ces réseaux perdent l'accès si aucune règle ne les autorise : ajouter les règles (ou
+          compléter l'IPSet management) AVANT d'activer.
+        en: >-
+          Once enabled, the input policy applies to every node: only established traffic and, from management hosts
+          (local_network alias or management IPSet), the 8006 interface, SSH 22, consoles 5900-5999, SPICE 3128 and
+          migration remain allowed. An admin workstation, monitoring or konfora outside those networks loses access
+          unless a rule allows it: add the rules (or extend the management IPSet) BEFORE enabling.
+
+  - id: pve.cluster.parefeu_politique_entree
+    objet: pve_cluster
+    titre:
+      fr: Politique d'entrée du pare-feu restrictive
+      en: Restrictive firewall input policy
+    pourquoi:
+      fr: >-
+        Une politique d'entrée ACCEPT laisse passer tout ce qu'aucune règle ne bloque : le pare-feu activé ne
+        protège alors presque rien. DROP ou REJECT n'admet que ce qui est explicitement autorisé.
+      en: >-
+        An ACCEPT input policy lets through everything no rule blocks, so the enabled firewall protects almost
+        nothing. DROP or REJECT admits only what is explicitly allowed.
+    references:
+      - {ref: pve-admin-guide, id: "13.8.1 Datacenter incoming/outgoing DROP/REJECT"}
+      - {ref: pve-api, id: "/cluster/firewall/options policy_in"}
+    gravite: haute
+    fait: parefeu.politique_entree
+    quand: {fait: parefeu.actif, op: eq, valeur: true}
+    test: {op: in, valeur: [DROP, REJECT]}
+    correction:
+      mode: api
+      action: pve.parefeu_cluster
+      params: {cle: policy_in, valeur: DROP}
+      commandes:
+        - {langage: sh, texte: "pvesh set /cluster/firewall/options --policy_in DROP"}
+      impact:
+        fr: >-
+          Tout flux entrant non autorisé par une règle est coupé sur tous les nœuds (hors hôtes de gestion pour
+          l'interface, SSH, consoles et migration) : sauvegardes distantes, supervision, stockage réseau entrant ou
+          konfora hors réseau de gestion doivent avoir leur règle avant le changement.
+        en: >-
+          Any inbound flow not allowed by a rule is dropped on every node (except management hosts for the
+          interface, SSH, consoles and migration): remote backup, monitoring, inbound network storage or konfora
+          outside the management network need their rule before the change.
+
+  - id: pve.cluster.migration_chiffree
+    objet: pve_cluster
+    titre:
+      fr: Migrations chiffrées
+      en: Encrypted migrations
+    pourquoi:
+      fr: >-
+        En mode « insecure », la mémoire des invités migrés passe en clair sur le réseau : mots de passe et clés de
+        chiffrement présents en mémoire peuvent être lus par quiconque écoute ce réseau.
+      en: >-
+        In "insecure" mode the memory of migrated guests crosses the network in clear text: passwords and
+        encryption keys held in memory can be read by anyone listening on that network.
+    references:
+      - {ref: pve-admin-guide, id: "5.16.1 Migration Type"}
+      - {ref: pve-api, id: "/cluster/options migration.type"}
+    gravite: haute
+    fait: migration.type
+    test: {op: eq, valeur: secure}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pvesh set /cluster/options --migration type=secure"}
+      etapes:
+        fr: Datacenter → Options → Migration Settings → Type = secure (garder le réseau de migration éventuel).
+        en: Datacenter → Options → Migration Settings → Type = secure (keep any migration network).
+      impact:
+        fr: Les migrations à chaud consomment plus de processeur et peuvent être plus lentes sur un réseau rapide.
+        en: Live migrations use more CPU and may be slower on a fast network.
+
+  - id: pve.cluster.root_tfa
+    objet: pve_cluster
+    titre:
+      fr: Second facteur sur root@pam
+      en: Second factor on root@pam
+    pourquoi:
+      fr: >-
+        root@pam est un administrateur sans restriction qui ne peut pas être supprimé : un mot de passe deviné ou
+        divulgué suffit à prendre tout le datacenter s'il n'a pas de second facteur.
+      en: >-
+        root@pam is an unrestricted administrator that cannot be deleted: a guessed or leaked password is enough to
+        take the whole datacenter if it has no second factor.
+    references:
+      - {ref: pve-admin-guide, id: "14.1.1 System administrator"}
+      - {ref: pve-admin-guide, id: "14.6 Two-Factor Authentication"}
+    gravite: haute
+    fait: utilisateurs.root_pam.tfa
+    quand: {fait: utilisateurs.root_pam.actif, op: eq, valeur: true}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Connecté en root@pam : Datacenter → Permissions → Two Factor → Add (TOTP ou WebAuthn), puis générer des
+          clés de récupération et les ranger hors ligne.
+        en: >-
+          Logged in as root@pam: Datacenter → Permissions → Two Factor → Add (TOTP or WebAuthn), then generate
+          recovery keys and store them offline.
+      commandes:
+        - {langage: sh, texte: "pveum user tfa list root@pam"}
+
+  - id: pve.cluster.utilisateurs_sans_tfa
+    objet: pve_cluster
+    titre:
+      fr: Tous les comptes actifs ont un second facteur
+      en: Every active account has a second factor
+    pourquoi:
+      fr: >-
+        Un compte sans second facteur ne tient qu'à son mot de passe. Un second facteur propre au compte, ou imposé
+        par son domaine d'authentification, bloque l'usage d'un mot de passe volé.
+      en: >-
+        An account without a second factor rests on its password alone. A per-account factor, or one enforced by
+        its authentication realm, blocks the use of a stolen password.
+    references:
+      - {ref: pve-admin-guide, id: "14.6.2 Realm Enforced Two-Factor Authentication"}
+      - {ref: pve-api, id: "/access/tfa"}
+    gravite: moyenne
+    fait: utilisateurs.actifs_sans_tfa
+    test: {op: empty}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Pour chaque compte listé : lui faire ajouter un second facteur (Datacenter → Permissions → Two Factor), ou
+          imposer TOTP/YubiKey sur son domaine (Datacenter → Permissions → Realms → TFA), ou désactiver le compte
+          s'il ne sert plus.
+        en: >-
+          For each listed account: have it add a second factor (Datacenter → Permissions → Two Factor), or enforce
+          TOTP/YubiKey on its realm (Datacenter → Permissions → Realms → TFA), or disable the account if unused.
+      impact:
+        fr: Imposer le second facteur sur un domaine empêche de se connecter les comptes qui n'en ont pas encore.
+        en: Enforcing the second factor on a realm locks out the accounts that do not have one yet.
+
+  - id: pve.cluster.jetons_privileges_complets
+    objet: pve_cluster
+    titre:
+      fr: Jetons d'API à privilèges séparés
+      en: API tokens with separated privileges
+    pourquoi:
+      fr: >-
+        Un jeton sans séparation des privilèges hérite de tous les droits de son compte : une intégration qui n'a
+        besoin que de lire devient, en cas de fuite du jeton, un accès administrateur.
+      en: >-
+        A token without privilege separation inherits all of its account's rights: an integration that only needs
+        to read becomes, if the token leaks, administrator access.
+    references:
+      - {ref: pve-admin-guide, id: "14.3 API Tokens"}
+      - {ref: pve-api, id: "/access/users/{userid}/token privsep"}
+    gravite: moyenne
+    fait: jetons.privileges_complets
+    test: {op: empty}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Pour chaque jeton listé (compte!jeton) : lui donner ses ACL propres (rôle minimal), puis activer la
+          séparation des privilèges ; ou le supprimer s'il ne sert plus.
+        en: >-
+          For each listed token (account!token): grant its own ACLs (minimal role), then enable privilege
+          separation; or delete it if unused.
+      commandes:
+        - {langage: sh, texte: "pveum user token modify <userid> <tokenid> --privsep 1"}
+      impact:
+        fr: "Sans ACL propre, le jeton perd tout droit au passage à la séparation : l'intégration qui l'utilise échoue."
+        en: Without its own ACLs the token loses every right once separated, and the integration using it fails.
+
+  - id: pve.cluster.jetons_expiration
+    objet: pve_cluster
+    titre:
+      fr: Jetons d'API avec date d'expiration
+      en: API tokens with an expiry date
+    pourquoi:
+      fr: >-
+        Un jeton sans échéance continue de fonctionner après l'abandon de l'outil qui l'utilisait ; une date
+        d'expiration limite la durée d'usage d'un jeton oublié ou divulgué.
+      en: >-
+        A token with no deadline keeps working after the tool using it is abandoned; an expiry date limits how long
+        a forgotten or leaked token stays usable.
+    references:
+      - {ref: pve-admin-guide, id: "14.3 API Tokens"}
+    gravite: basse
+    fait: jetons.sans_expiration
+    test: {op: empty}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pveum user token modify <userid> <tokenid> --expire <timestamp>"}
+      etapes:
+        fr: Fixer une date d'expiration (secondes depuis 1970) à chaque jeton listé, et la noter dans le suivi.
+        en: Set an expiry date (seconds since 1970) on each listed token and record it in your tracking.
+
+  - id: pve.cluster.jetons_politique
+    objet: pve_cluster
+    titre:
+      fr: Politique des jetons exigeant une expiration
+      en: Token policy requiring an expiry
+    pourquoi:
+      fr: >-
+        Sans politique, rien n'empêche de créer de nouveaux jetons sans échéance ; la politique du datacenter
+        l'impose à chaque création et mise à jour.
+      en: >-
+        Without a policy nothing prevents new tokens without a deadline; the datacenter policy enforces one on every
+        creation and update.
+    references:
+      - {ref: pve-admin-guide, id: "14.3.1 Token Policy"}
+      - {ref: pve-api, id: "/cluster/options token-policy"}
+    gravite: basse
+    fait: jetons.politique.expiration_requise
+    test: {op: eq, valeur: true}
+    parametres:
+      duree: {type: entier, defaut: 7776000, min: 86400, max: 63072000,
+              libelle: {fr: Durée de vie maximale (secondes), en: Maximum lifetime (seconds)}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pvesh set /cluster/options --token-policy max-lifetime={duree}"}
+      impact:
+        fr: Les outils qui créent des jetons sans date d'expiration se voient refuser la création.
+        en: Tools that create tokens without an expiry date get their creation refused.
+
+  - id: pve.cluster.sauvegarde_planifiee
+    objet: pve_cluster
+    titre:
+      fr: Au moins une sauvegarde planifiée active
+      en: At least one active scheduled backup
+    pourquoi:
+      fr: >-
+        Sans tâche de sauvegarde planifiée, la perte d'un disque, une erreur ou un rançongiciel n'ont pas de
+        retour arrière.
+      en: >-
+        Without a scheduled backup job, a lost disk, a mistake or ransomware has no way back.
+    references:
+      - {ref: pve-admin-guide, id: "16.5 Backup Jobs"}
+      - {ref: pve-api, id: "/cluster/backup"}
+    gravite: haute
+    fait: sauvegarde.taches_actives
+    test: {op: ge, valeur: 1}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Datacenter → Backup → Add : choisir un stockage de sauvegarde (de préférence Proxmox Backup Server hors
+          du cluster), une planification, les invités, la rétention, et une notification en cas d'échec.
+        en: >-
+          Datacenter → Backup → Add: choose a backup storage (preferably a Proxmox Backup Server outside the
+          cluster), a schedule, the guests, retention and a failure notification.
+      commandes:
+        - {langage: sh, texte: "pvesh create /cluster/backup --schedule 'sun 01:00' --storage <stockage> --all 1 --mode snapshot"}
+
+  - id: pve.cluster.quorum
+    objet: pve_cluster
+    titre:
+      fr: Cluster en quorum
+      en: Cluster is quorate
+    pourquoi:
+      fr: >-
+        Sans quorum, la configuration partagée passe en lecture seule et la haute disponibilité ne peut plus
+        relancer les invités : le cluster ne se protège plus d'une panne supplémentaire.
+      en: >-
+        Without quorum the shared configuration turns read-only and high availability can no longer restart
+        guests: the cluster no longer withstands another failure.
+    references:
+      - {ref: pve-admin-guide, id: "5 Cluster Manager"}
+      - {ref: pve-api, id: "/cluster/status quorate"}
+    gravite: haute
+    fait: cluster.quorum
+    quand: {fait: cluster.membre, op: eq, valeur: true}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pvecm status"}
+      etapes:
+        fr: Rétablir les nœuds ou le réseau corosync manquants ; ne pas abaisser le nombre de votes attendus sans analyse.
+        en: Bring back the missing nodes or corosync network; do not lower the expected votes without analysis.
+
+  - id: pve.cluster.noeuds_hors_ligne
+    objet: pve_cluster
+    titre:
+      fr: Aucun nœud hors ligne
+      en: No offline node
+    pourquoi:
+      fr: >-
+        Un nœud hors ligne n'est ni audité ni mis à jour, et réduit la marge du cluster face à une nouvelle panne.
+      en: >-
+        An offline node is neither audited nor updated, and reduces the cluster's margin against another failure.
+    references:
+      - {ref: pve-admin-guide, id: "5 Cluster Manager"}
+      - {ref: pve-api, id: "/nodes status"}
+    gravite: moyenne
+    fait: cluster.noeuds_hors_ligne
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pvecm status"}
+      etapes:
+        fr: Rallumer ou réparer le nœud ; s'il a été retiré définitivement, le sortir du cluster (pvecm delnode).
+        en: Power on or repair the node; if it is permanently gone, remove it from the cluster (pvecm delnode).
+
+  - id: pve.cluster.texte_consentement
+    objet: pve_cluster
+    titre:
+      fr: Avertissement affiché avant la connexion
+      en: Warning shown before login
+    pourquoi:
+      fr: >-
+        Un texte d'avertissement avant la connexion rappelle que l'accès est réservé et surveillé, ce que de
+        nombreuses politiques internes exigent.
+      en: >-
+        A warning text before login states that access is restricted and monitored, which many internal policies
+        require.
+    references:
+      - {ref: pve-api, id: "/cluster/options consent-text"}
+    gravite: basse
+    fait: options.texte_consentement
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: "Datacenter → Options → Consent Text : saisir le texte validé par la sécurité."
+        en: "Datacenter → Options → Consent Text: enter the text approved by security."
+
+  # ------------------------------------------------------------------------------------------------ nœuds
+  - id: pve.noeud.en_ligne
+    objet: pve_noeud
+    titre:
+      fr: Nœud en ligne
+      en: Node online
+    pourquoi:
+      fr: "Un nœud injoignable n'a pas pu être audité : ses autres résultats restent inconnus."
+      en: An unreachable node could not be audited, so its other results stay unknown.
+    references:
+      - {ref: pve-api, id: "/nodes status"}
+    gravite: moyenne
+    fait: noeud.en_ligne
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pvecm status"}
+      etapes:
+        fr: Vérifier l'alimentation, le réseau du cluster et le service pve-cluster du nœud.
+        en: Check the node's power, cluster network and pve-cluster service.
+
+  - id: pve.noeud.parefeu_actif
+    objet: pve_noeud
+    titre:
+      fr: Pare-feu du nœud non désactivé
+      en: Node firewall not disabled
+    pourquoi:
+      fr: >-
+        Désactiver le pare-feu d'un nœud retire ce nœud des règles du datacenter : il redevient joignable sur tous
+        ses services même quand le pare-feu du datacenter est actif.
+      en: >-
+        Disabling a node's firewall takes that node out of the datacenter rules: all its services become reachable
+        again even when the datacenter firewall is on.
+    references:
+      - {ref: pve-admin-guide, id: "13.2.2 Host Specific Configuration"}
+      - {ref: pve-api, id: "/nodes/{node}/firewall/options enable"}
+    gravite: moyenne
+    fait: parefeu.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: pve.parefeu_noeud
+      params: {cle: enable, valeur: true}
+      commandes:
+        - {langage: sh, texte: "pvesh set /nodes/{ref}/firewall/options --enable 1"}
+      impact:
+        fr: >-
+          Si le pare-feu du datacenter est actif, les règles et la politique d'entrée s'appliquent aussitôt à ce
+          nœud : vérifier qu'aucun flux légitime vers lui (sauvegarde, stockage, supervision) ne manque de règle.
+        en: >-
+          If the datacenter firewall is on, its rules and input policy apply to this node at once: check that no
+          legitimate flow to it (backup, storage, monitoring) lacks a rule.
+
+  - id: pve.noeud.parefeu_tcpflags
+    objet: pve_noeud
+    titre:
+      fr: Filtrage des combinaisons de drapeaux TCP illégales
+      en: Filtering of illegal TCP flag combinations
+    pourquoi:
+      fr: >-
+        Les paquets aux drapeaux TCP incohérents servent surtout aux balayages furtifs et à certaines attaques ;
+        les rejeter ne gêne aucun trafic normal.
+      en: >-
+        Packets with inconsistent TCP flags are mostly used for stealth scans and some attacks; dropping them does
+        not affect normal traffic.
+    references:
+      - {ref: pve-admin-guide, id: "13.2.2 Host Specific Configuration"}
+      - {ref: pve-api, id: "/nodes/{node}/firewall/options tcpflags"}
+    gravite: basse
+    fait: parefeu.tcpflags
+    quand: {fait: parefeu.actif, op: eq, valeur: true}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: api
+      action: pve.parefeu_noeud
+      params: {cle: tcpflags, valeur: true}
+      commandes:
+        - {langage: sh, texte: "pvesh set /nodes/{ref}/firewall/options --tcpflags 1"}
+
+  - id: pve.noeud.service_parefeu
+    objet: pve_noeud
+    titre:
+      fr: Service du pare-feu en marche
+      en: Firewall service running
+    pourquoi:
+      fr: >-
+        Les règles configurées ne sont appliquées que par le service pve-firewall : s'il est arrêté, la
+        configuration paraît active mais rien n'est filtré.
+      en: >-
+        Configured rules are only enforced by the pve-firewall service: if it is stopped, the configuration looks
+        active but nothing is filtered.
+    references:
+      - {ref: pve-admin-guide, id: "13.7 Services and Commands"}
+    gravite: moyenne
+    fait: service.pve-firewall.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pve-firewall status"}
+        - {langage: sh, texte: "pve-firewall start"}
+
+  - id: pve.noeud.depot_officiel
+    objet: pve_noeud
+    titre:
+      fr: Dépôt de mises à jour Proxmox configuré
+      en: Proxmox update repository configured
+    pourquoi:
+      fr: >-
+        Sans dépôt enterprise ni no-subscription actif, le nœud ne reçoit plus les correctifs de sécurité de
+        Proxmox VE (noyau, QEMU, interface).
+      en: >-
+        With neither the enterprise nor the no-subscription repository enabled, the node no longer receives
+        Proxmox VE security fixes (kernel, QEMU, interface).
+    references:
+      - {ref: pve-admin-guide, id: "3.1 Package Repositories"}
+      - {ref: pve-api, id: "/nodes/{node}/apt/repositories standard-repos"}
+    gravite: haute
+    fait: depots.officiel_actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Nœud → Updates → Repositories : activer « Enterprise » (avec abonnement) ou ajouter « No-Subscription »,
+          puis rafraîchir la liste des paquets.
+        en: >-
+          Node → Updates → Repositories: enable "Enterprise" (with a subscription) or add "No-Subscription", then
+          refresh the package list.
+
+  - id: pve.noeud.depot_test
+    objet: pve_noeud
+    titre:
+      fr: Pas de dépôt de test en production
+      en: No test repository in production
+    pourquoi:
+      fr: >-
+        Le dépôt de test contient des paquets en cours de validation, destinés aux essais : ils peuvent casser un
+        nœud de production.
+      en: >-
+        The test repository holds packages still being validated, meant for trials: they can break a production
+        node.
+    references:
+      - {ref: pve-admin-guide, id: "3.1.5 Proxmox VE Test Repository"}
+    gravite: moyenne
+    fait: depots.standard_actifs
+    test: {op: not_contains, valeur: test}
+    correction:
+      mode: manuel
+      etapes:
+        fr: "Nœud → Updates → Repositories : désactiver le dépôt « Test », puis rafraîchir la liste des paquets."
+        en: "Node → Updates → Repositories: disable the \"Test\" repository, then refresh the package list."
+
+  - id: pve.noeud.depots_erreurs
+    objet: pve_noeud
+    titre:
+      fr: Fichiers de dépôts sans erreur
+      en: Repository files without errors
+    pourquoi:
+      fr: Un fichier de dépôt illisible peut bloquer ou fausser silencieusement les mises à jour.
+      en: An unreadable repository file can silently block or skew updates.
+    references:
+      - {ref: pve-api, id: "/nodes/{node}/apt/repositories errors"}
+    gravite: basse
+    fait: depots.erreurs
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      etapes:
+        fr: "Nœud → Updates → Repositories : corriger ou retirer les fichiers signalés en erreur."
+        en: "Node → Updates → Repositories: fix or remove the files reported as faulty."
+
+  - id: pve.noeud.maj_en_attente
+    objet: pve_noeud
+    titre:
+      fr: Mises à jour appliquées
+      en: Updates applied
+    pourquoi:
+      fr: >-
+        Des paquets en attente laissent ouvertes des failles déjà corrigées par Debian ou Proxmox. La liste est
+        celle du dernier rafraîchissement du nœud.
+      en: >-
+        Pending packages leave open flaws already fixed by Debian or Proxmox. The list is the node's last refresh.
+    references:
+      - {ref: pve-admin-guide, id: "3.2 System Software Updates"}
+      - {ref: pve-api, id: "/nodes/{node}/apt/update"}
+    gravite: moyenne
+    fait: maj.en_attente
+    test: {op: le, valeur: $maxi}
+    parametres:
+      maxi: {type: entier, defaut: 0, min: 0, max: 500,
+             libelle: {fr: Paquets en attente tolérés, en: Tolerated pending packages}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "apt update && apt full-upgrade"}
+      etapes:
+        fr: Déplacer ou arrêter les invités au besoin, mettre à jour nœud par nœud, redémarrer si un noyau est installé.
+        en: Move or stop guests if needed, update one node at a time, reboot if a kernel was installed.
+      redemarrage: true
+      impact:
+        fr: Un nouveau noyau ou une nouvelle version de QEMU ne prend effet qu'au redémarrage du nœud ou des invités.
+        en: A new kernel or QEMU version only takes effect when the node or the guests restart.
+
+  - id: pve.noeud.certificat_expiration
+    objet: pve_noeud
+    titre:
+      fr: Certificat de l'interface valide encore longtemps
+      en: Interface certificate valid for long enough
+    pourquoi:
+      fr: >-
+        Un certificat expiré bloque les clients qui le vérifient et habitue les administrateurs à ignorer les
+        alertes du navigateur.
+      en: >-
+        An expired certificate breaks clients that verify it and trains administrators to ignore browser warnings.
+    references:
+      - {ref: pve-admin-guide, id: "3.12.2 Certificates for API and Web GUI"}
+      - {ref: pve-api, id: "/nodes/{node}/certificates/info notafter"}
+    gravite: haute
+    fait: certificat.interface.jours_restants
+    test: {op: ge, valeur: $jours}
+    parametres:
+      jours: {type: entier, defaut: 30, min: 1, max: 365,
+              libelle: {fr: Jours de validité restants minimum, en: Minimum remaining validity days}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pvenode acme cert order"}
+      etapes:
+        fr: Renouveler le certificat (ACME, ou Nœud → System → Certificates → Upload Custom Certificate).
+        en: Renew the certificate (ACME, or Node → System → Certificates → Upload Custom Certificate).
+      impact:
+        fr: Le service de l'interface redémarre ; les sessions en cours sont reconnectées.
+        en: The interface service restarts; open sessions reconnect.
+
+  - id: pve.noeud.certificat_reconnu
+    objet: pve_noeud
+    titre:
+      fr: Certificat de l'interface émis par une autorité reconnue
+      en: Interface certificate issued by a trusted authority
+    pourquoi:
+      fr: >-
+        Le certificat d'installation est signé par l'autorité propre au cluster, inconnue des postes : chaque
+        connexion affiche une alerte et une interception passe inaperçue. Un certificat d'une autorité de
+        l'entreprise ou ACME supprime cette habitude.
+      en: >-
+        The installation certificate is signed by the cluster's own authority, unknown to workstations: every
+        connection shows a warning and an interception goes unnoticed. A certificate from a company authority or
+        ACME removes that habit.
+    references:
+      - {ref: pve-admin-guide, id: "3.12.2 Certificates for API and Web GUI"}
+      - {ref: pve-admin-guide, id: "3.12.4 Trusted certificates via Let's Encrypt (ACME)"}
+    gravite: moyenne
+    fait: certificat.interface.personnalise
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "pvenode acme cert order"}
+      etapes:
+        fr: "Nœud → System → Certificates : commander un certificat ACME ou importer un certificat de l'autorité interne."
+        en: "Node → System → Certificates: order an ACME certificate or upload one from the internal authority."
+      impact:
+        fr: >-
+          Le service de l'interface redémarre ; les outils qui avaient épinglé l'ancien certificat (dont konfora)
+          doivent approuver la nouvelle empreinte.
+        en: >-
+          The interface service restarts; tools that pinned the old certificate (konfora included) must approve the
+          new fingerprint.
+
+  - id: pve.noeud.certificat_cle
+    objet: pve_noeud
+    titre:
+      fr: Clé RSA du certificat d'au moins 2048 bits
+      en: Certificate RSA key of at least 2048 bits
+    pourquoi:
+      fr: Une clé RSA plus courte ne protège plus l'échange TLS face aux moyens de calcul actuels.
+      en: A shorter RSA key no longer protects the TLS exchange against current computing power.
+    references:
+      - {ref: pve-api, id: "/nodes/{node}/certificates/info public-key-bits"}
+    gravite: moyenne
+    fait: certificat.interface.cle_bits
+    quand: {fait: certificat.interface.cle_type, op: regex, valeur: "(?i)rsa"}
+    test: {op: ge, valeur: $bits}
+    parametres:
+      bits: {type: entier, defaut: 2048, min: 2048, max: 8192,
+             libelle: {fr: Taille minimale de clé RSA, en: Minimum RSA key size}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: Émettre un nouveau certificat avec une clé RSA de 3072 bits ou une clé ECDSA, puis l'installer.
+        en: Issue a new certificate with a 3072-bit RSA or an ECDSA key, then install it.
+
+  - id: pve.noeud.ntp_actif
+    objet: pve_noeud
+    titre:
+      fr: Synchronisation de l'heure en marche
+      en: Time synchronisation running
+    pourquoi:
+      fr: >-
+        Corosync, la haute disponibilité, les tickets d'authentification, les seconds facteurs TOTP et la
+        corrélation des journaux supposent des horloges justes et alignées entre nœuds.
+      en: >-
+        Corosync, high availability, authentication tickets, TOTP second factors and log correlation all assume
+        correct clocks aligned across nodes.
+    references:
+      - {ref: pve-admin-guide, id: "3.5 Time Synchronization"}
+    gravite: moyenne
+    fait: heure.ntp_actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "systemctl restart chronyd"}
+      etapes:
+        fr: Vérifier les serveurs NTP de /etc/chrony/chrony.conf (serveurs internes de préférence).
+        en: Check the NTP servers in /etc/chrony/chrony.conf (internal servers preferably).
+
+  - id: pve.noeud.dns_redondant
+    objet: pve_noeud
+    titre:
+      fr: Au moins deux serveurs DNS
+      en: At least two DNS servers
+    pourquoi:
+      fr: >-
+        Avec un seul serveur DNS, sa panne bloque les mises à jour, la résolution des stockages et des nœuds par
+        nom, et les notifications.
+      en: >-
+        With a single DNS server, its failure blocks updates, name resolution of storage and nodes, and
+        notifications.
+    references:
+      - {ref: pve-api, id: "/nodes/{node}/dns"}
+    gravite: basse
+    fait: dns.serveurs
+    test: {op: ge, valeur: $mini}
+    parametres:
+      mini: {type: entier, defaut: 2, min: 1, max: 3, libelle: {fr: Serveurs DNS minimum, en: Minimum DNS servers}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: "Nœud → System → DNS : renseigner un deuxième serveur DNS."
+        en: "Node → System → DNS: add a second DNS server."
+
+  - id: pve.noeud.secureboot
+    objet: pve_noeud
+    titre:
+      fr: Démarrage sécurisé UEFI actif
+      en: UEFI Secure Boot enabled
+    pourquoi:
+      fr: >-
+        Le démarrage sécurisé refuse un chargeur ou un noyau non signé : un code malveillant ne peut pas
+        s'installer avant le système.
+      en: >-
+        Secure Boot refuses an unsigned loader or kernel, so malicious code cannot settle in before the system.
+    references:
+      - {ref: pve-admin-guide, id: "3.13.8 Secure Boot"}
+      - {ref: pve-api, id: "/nodes/{node}/status boot-info.secureboot"}
+    gravite: basse
+    fait: demarrage.secureboot
+    quand: {fait: demarrage.mode, op: eq, valeur: efi}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Vérifier que le chargeur signé est installé (guide § 3.13.8), inscrire la clé des modules DKMS si besoin
+          (mokutil), puis activer Secure Boot dans le micrologiciel.
+        en: >-
+          Check that the signed boot loader is installed (guide § 3.13.8), enrol the DKMS module key if needed
+          (mokutil), then enable Secure Boot in the firmware.
+      redemarrage: true
+      impact:
+        fr: Un module noyau non signé (DKMS) ne se charge plus tant que sa clé n'est pas inscrite.
+        en: An unsigned kernel module (DKMS) no longer loads until its key is enrolled.
+
+  - id: pve.noeud.abonnement
+    objet: pve_noeud
+    titre:
+      fr: Abonnement Proxmox actif
+      en: Active Proxmox subscription
+    pourquoi:
+      fr: >-
+        L'abonnement donne accès au dépôt enterprise, plus éprouvé, et au support de l'éditeur. Information
+        seulement : le dépôt no-subscription reste un choix légitime.
+      en: >-
+        The subscription gives access to the better-tested enterprise repository and vendor support. Information
+        only: the no-subscription repository is a legitimate choice.
+    references:
+      - {ref: pve-admin-guide, id: "3.1.3 Proxmox VE Enterprise Repository"}
+      - {ref: pve-api, id: "/nodes/{node}/subscription status"}
+    gravite: info
+    fait: abonnement.statut
+    test: {op: eq, valeur: active}
+    correction:
+      mode: manuel
+      etapes:
+        fr: "Nœud → Subscription : saisir la clé d'abonnement."
+        en: "Node → Subscription: enter the subscription key."

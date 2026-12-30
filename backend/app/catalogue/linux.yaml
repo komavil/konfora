@@ -1,0 +1,1054 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour les systèmes GNU/Linux (Debian, Ubuntu LTS, RHEL / Rocky / Alma, nœuds Proxmox VE),
+# écrites par le projet. Les références sont citées par leur seul identifiant (recommandation ANSSI R…, règle DISA
+# RHEL-09-… / UBTU-22-…, section) ; aucun texte n'en est recopié. Faits relevés par le connecteur ssh_linux ou par
+# collecteurs/linux.sh (mêmes clés). Étude : docs/etude/linux-kvm.md.
+plateforme: linux
+version: "2026.12.1"
+objets:
+  linux_hote: {fr: Système Linux, en: Linux system}
+references:
+  anssi-bp028:
+    titre: Recommandations de configuration d'un système GNU/Linux (ANSSI-BP-028)
+    editeur: ANSSI
+    version: "2.0 (03/10/2022)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/fr_np_linux_configuration-v2.0.pdf
+    licence: Licence Ouverte v2.0 (Etalab)
+  anssi-nt-ssh:
+    titre: Recommandations pour un usage sécurisé d'(Open)SSH (DAT-NT-007)
+    editeur: ANSSI
+    version: "1.3 (17/08/2015)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/NT_OpenSSH.pdf
+    licence: Licence ouverte (Etalab)
+  disa-stig-rhel9:
+    titre: Red Hat Enterprise Linux 9 Security Technical Implementation Guide
+    editeur: DISA
+    version: "V2R9 (01/07/2026)"
+    url: https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_RHEL_9_V2R9_STIG.zip
+    licence: publication publique de la DISA (gouvernement des États-Unis), aucune licence déclarée dans le XCCDF
+  disa-stig-ubuntu2204:
+    titre: Canonical Ubuntu 22.04 LTS Security Technical Implementation Guide
+    editeur: DISA
+    version: "V2R6 (01/10/2025)"
+    url: https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_CAN_Ubuntu_22-04_LTS_V2R6_STIG.zip
+    licence: publication publique de la DISA (gouvernement des États-Unis), aucune licence déclarée dans le XCCDF
+  openssh-sshd-config:
+    titre: sshd_config(5) — OpenSSH SSH daemon configuration file
+    editeur: OpenBSD / OpenSSH
+    version: page en ligne consultée le 2026-12-28
+    url: https://man.openbsd.org/sshd_config
+    licence: non indiquée sur la page
+  rhel9-durcissement:
+    titre: Red Hat Enterprise Linux 9 — Security hardening
+    editeur: Red Hat
+    version: "9"
+    url: https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/index
+    licence: Creative Commons Attribution-Share Alike 3.0 Unported (mention légale du guide)
+  debian-securite:
+    titre: Debian security information — Keeping your Debian system secure
+    editeur: Debian
+    version: page en ligne consultée le 2026-12-28
+    url: https://www.debian.org/security/
+    licence: conditions du site Debian (https://www.debian.org/license), non relues
+  cis-debian:
+    titre: CIS Debian Linux Benchmark
+    editeur: Center for Internet Security
+    version: non vérifiée (correspondance au niveau du document seulement)
+    url: https://www.cisecurity.org/benchmark/debian_linux
+    licence: CC BY-NC-SA 4.0 et conditions d'utilisation du CIS (rien n'en est reproduit)
+  cis-rhel:
+    titre: CIS Red Hat Enterprise Linux Benchmark
+    editeur: Center for Internet Security
+    version: non vérifiée (correspondance au niveau du document seulement)
+    url: https://www.cisecurity.org/benchmark/red_hat_linux
+    licence: CC BY-NC-SA 4.0 et conditions d'utilisation du CIS (rien n'en est reproduit)
+  cis-ubuntu:
+    titre: CIS Ubuntu Linux Benchmark
+    editeur: Center for Internet Security
+    version: non vérifiée (correspondance au niveau du document seulement)
+    url: https://www.cisecurity.org/benchmark/ubuntu_linux
+    licence: CC BY-NC-SA 4.0 et conditions d'utilisation du CIS (rien n'en est reproduit)
+
+regles:
+  # -------------------------------------------------------------------------------------------------------- SSH
+  - id: lin.ssh.root_interdit
+    objet: linux_hote
+    titre:
+      fr: Connexion SSH directe de root refusée
+      en: Direct SSH login as root refused
+    pourquoi:
+      fr: >-
+        Un compte root joignable en SSH est la cible de toutes les attaques par force brute, et ses connexions ne
+        disent pas qui a agi. Chaque administrateur se connecte avec son propre compte puis élève ses droits
+        (sudo), ce qui laisse une trace nominative.
+      en: >-
+        A root account reachable over SSH is the target of every brute-force attempt, and its sessions do not tell
+        who acted. Each administrator logs in with a personal account and then elevates (sudo), leaving a named
+        trail.
+    references:
+      - {ref: anssi-nt-ssh, id: R21}
+      - {ref: disa-stig-rhel9, id: RHEL-09-255045}
+      - {ref: openssh-sshd-config, id: PermitRootLogin}
+      - {ref: cis-debian, id: document}
+    gravite: haute
+    fait: sshd.permitrootlogin
+    test: {op: in, valeur: $valeurs}
+    parametres:
+      valeurs:
+        type: liste
+        defaut: ["no"]
+        choix: ["no", "forced-commands-only", "prohibit-password"]
+        libelle: {fr: Valeurs admises de PermitRootLogin, en: Accepted PermitRootLogin values}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          1. Vérifier qu'un autre compte peut se connecter en SSH et utiliser sudo (ouvrir une seconde session et
+          la garder ouverte pendant toute l'opération). 2. Chercher les PermitRootLogin existants : le premier lu
+          l'emporte. 3. Ajouter « PermitRootLogin no » dans un fichier lu en premier (sshd_config.d/00-…), contrôler
+          la syntaxe avec sshd -t puis recharger le service (ssh sous Debian / Ubuntu, sshd sous RHEL).
+        en: >-
+          1. Check that another account can log in over SSH and use sudo (open a second session and keep it open
+          throughout). 2. Look for existing PermitRootLogin lines: the first one read wins. 3. Add
+          "PermitRootLogin no" to a file read first (sshd_config.d/00-…), check syntax with sshd -t, then reload the
+          service (ssh on Debian / Ubuntu, sshd on RHEL).
+      commandes:
+        - {langage: sh, texte: "grep -rniE '^[[:space:]]*PermitRootLogin' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/"}
+        - {langage: sh, texte: "echo 'PermitRootLogin no' >> /etc/ssh/sshd_config.d/00-konfora.conf"}
+        - {langage: sh, texte: "sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)"}
+      impact:
+        fr: >-
+          Si root est le seul compte qui se connecte en SSH (sauvegardes, supervision, scripts, konfora lui-même),
+          tous perdent l'accès au rechargement : créer et essayer un compte nominatif avec sudo AVANT, et garder une
+          console (hyperviseur, BMC) à portée.
+        en: >-
+          If root is the only account logging in over SSH (backups, monitoring, scripts, konfora itself), all of
+          them lose access on reload: create and test a named account with sudo FIRST, and keep a console
+          (hypervisor, BMC) at hand.
+
+  - id: lin.ssh.mots_de_passe_vides
+    objet: linux_hote
+    titre:
+      fr: Connexion SSH avec mot de passe vide refusée
+      en: SSH login with an empty password refused
+    pourquoi:
+      fr: >-
+        Avec PermitEmptyPasswords activé, un compte sans mot de passe s'ouvre à distance sans aucun secret.
+      en: >-
+        With PermitEmptyPasswords enabled, an account without a password can be opened remotely with no secret at
+        all.
+    references:
+      - {ref: anssi-nt-ssh, id: "§4.3.1"}
+      - {ref: disa-stig-rhel9, id: RHEL-09-255040}
+      - {ref: openssh-sshd-config, id: PermitEmptyPasswords}
+    gravite: critique
+    fait: sshd.permitemptypasswords
+    test: {op: eq, valeur: "no"}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -rniE '^[[:space:]]*PermitEmptyPasswords' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/"}
+        - {langage: sh, texte: "echo 'PermitEmptyPasswords no' >> /etc/ssh/sshd_config.d/00-konfora.conf"}
+        - {langage: sh, texte: "sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)"}
+      etapes:
+        fr: Retirer toute ligne PermitEmptyPasswords yes, ajouter la valeur no dans un fichier lu en premier, contrôler puis recharger sshd.
+        en: Remove any PermitEmptyPasswords yes line, add the no value to a file read first, check, then reload sshd.
+
+  - id: lin.ssh.tentatives
+    objet: linux_hote
+    titre:
+      fr: Tentatives d'authentification SSH limitées
+      en: Limited SSH authentication attempts
+    pourquoi:
+      fr: >-
+        Moins de tentatives par connexion ralentit la recherche de mot de passe par force brute et fait apparaître
+        plus tôt les échecs dans les journaux.
+      en: >-
+        Fewer attempts per connection slows brute-force password guessing and surfaces failures earlier in the
+        logs.
+    references:
+      - {ref: anssi-nt-ssh, id: "§4.3.1"}
+      - {ref: openssh-sshd-config, id: MaxAuthTries}
+      - {ref: cis-rhel, id: document}
+    gravite: moyenne
+    fait: sshd.maxauthtries
+    test: {op: between, valeur: [1, $maxi]}
+    parametres:
+      maxi: {type: entier, defaut: 4, min: 2, max: 10, libelle: {fr: Tentatives au plus, en: Maximum attempts}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "printf 'MaxAuthTries %s\\n' {maxi} >> /etc/ssh/sshd_config.d/00-konfora.conf"}
+        - {langage: sh, texte: "sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)"}
+      etapes:
+        fr: Ajouter MaxAuthTries dans un fichier lu en premier (une valeur trop basse gêne les clients qui proposent plusieurs clés), contrôler puis recharger.
+        en: Add MaxAuthTries to a file read first (too low a value hinders clients that offer several keys), check, then reload.
+
+  - id: lin.ssh.x11
+    objet: linux_hote
+    titre:
+      fr: Redirection X11 coupée
+      en: X11 forwarding disabled
+    pourquoi:
+      fr: >-
+        La redirection X11 expose l'affichage du poste client au serveur ; un serveur n'en a pas besoin.
+      en: >-
+        X11 forwarding exposes the client's display to the server; a server does not need it.
+    references:
+      - {ref: anssi-nt-ssh, id: R28}
+      - {ref: disa-stig-rhel9, id: RHEL-09-255155}
+      - {ref: openssh-sshd-config, id: X11Forwarding}
+    gravite: moyenne
+    fait: sshd.x11forwarding
+    test: {op: eq, valeur: "no"}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -rniE '^[[:space:]]*X11Forwarding' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/"}
+        - {langage: sh, texte: "echo 'X11Forwarding no' >> /etc/ssh/sshd_config.d/00-konfora.conf"}
+        - {langage: sh, texte: "sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)"}
+      etapes:
+        fr: Mettre X11Forwarding à no (Debian l'active dans son sshd_config d'origine), contrôler puis recharger.
+        en: Set X11Forwarding to no (Debian enables it in its stock sshd_config), check, then reload.
+
+  - id: lin.ssh.environnement
+    objet: linux_hote
+    titre:
+      fr: Variables d'environnement imposées par l'utilisateur refusées
+      en: User-supplied environment variables refused
+    pourquoi:
+      fr: >-
+        PermitUserEnvironment laisse un utilisateur fixer des variables (LD_PRELOAD…) lues à l'ouverture de
+        session, ce qui permet de contourner des restrictions comme une commande forcée.
+      en: >-
+        PermitUserEnvironment lets a user set variables (LD_PRELOAD…) read at session start, which can bypass
+        restrictions such as a forced command.
+    references:
+      - {ref: anssi-nt-ssh, id: R23}
+      - {ref: disa-stig-rhel9, id: RHEL-09-255085}
+    gravite: moyenne
+    fait: sshd.permituserenvironment
+    test: {op: eq, valeur: "no"}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "echo 'PermitUserEnvironment no' >> /etc/ssh/sshd_config.d/00-konfora.conf"}
+        - {langage: sh, texte: "sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)"}
+      etapes:
+        fr: Mettre PermitUserEnvironment à no dans un fichier lu en premier, contrôler puis recharger.
+        en: Set PermitUserEnvironment to no in a file read first, check, then reload.
+
+  - id: lin.ssh.chiffrements
+    objet: linux_hote
+    titre:
+      fr: Aucun chiffrement SSH obsolète accepté
+      en: No obsolete SSH cipher accepted
+    pourquoi:
+      fr: >-
+        Les modes CBC, 3DES, Blowfish, CAST et RC4 (arcfour) ont des faiblesses connues ; les garder permet à un
+        client ou à un intercepteur de négocier un canal affaibli.
+      en: >-
+        CBC modes, 3DES, Blowfish, CAST and RC4 (arcfour) have known weaknesses; keeping them lets a client or an
+        interceptor negotiate a weakened channel.
+    references:
+      - {ref: anssi-nt-ssh, id: R15}
+      - {ref: disa-stig-rhel9, id: RHEL-09-255065}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-255050}
+    gravite: haute
+    fait: sshd.ciphers
+    test:
+      op: disjoint
+      valeur: [3des-cbc, aes128-cbc, aes192-cbc, aes256-cbc, blowfish-cbc, cast128-cbc, arcfour, arcfour128,
+               arcfour256, rijndael-cbc@lysator.liu.se]
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "sshd -T | grep -i '^ciphers'"}
+        - {langage: sh, texte: "echo 'Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr' >> /etc/ssh/sshd_config.d/00-konfora.conf"}
+        - {langage: sh, texte: "sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)"}
+      etapes:
+        fr: >-
+          Sous RHEL, passer plutôt par la politique cryptographique du système (update-crypto-policies) que par une
+          liste locale. Ailleurs, fixer une liste sans CBC ni algorithme ancien, contrôler puis recharger.
+        en: >-
+          On RHEL, prefer the system crypto policy (update-crypto-policies) to a local list. Elsewhere, set a list
+          without CBC or legacy algorithms, check, then reload.
+      impact:
+        fr: Un client SSH très ancien (équipement, script) qui ne connaît que CBC ne pourra plus se connecter.
+        en: A very old SSH client (appliance, script) that only knows CBC will no longer connect.
+
+  - id: lin.ssh.macs
+    objet: linux_hote
+    titre:
+      fr: Aucun code d'intégrité SSH faible accepté
+      en: No weak SSH MAC accepted
+    pourquoi:
+      fr: >-
+        MD5, les variantes tronquées à 96 bits et UMAC-64 donnent une intégrité trop faible au canal SSH.
+      en: >-
+        MD5, 96-bit truncated variants and UMAC-64 give the SSH channel too weak an integrity protection.
+    references:
+      - {ref: anssi-nt-ssh, id: R15}
+      - {ref: disa-stig-rhel9, id: RHEL-09-255075}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-255055}
+    gravite: moyenne
+    fait: sshd.macs
+    test:
+      op: disjoint
+      valeur: [hmac-md5, hmac-md5-96, hmac-md5-etm@openssh.com, hmac-md5-96-etm@openssh.com, hmac-sha1-96,
+               hmac-sha1-96-etm@openssh.com, umac-64@openssh.com, umac-64-etm@openssh.com, hmac-ripemd160,
+               hmac-ripemd160@openssh.com, hmac-ripemd160-etm@openssh.com]
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "sshd -T | grep -i '^macs'"}
+        - {langage: sh, texte: "echo 'MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256' >> /etc/ssh/sshd_config.d/00-konfora.conf"}
+        - {langage: sh, texte: "sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)"}
+      etapes:
+        fr: Sous RHEL, passer par update-crypto-policies ; ailleurs fixer une liste de MAC SHA-2, contrôler puis recharger.
+        en: On RHEL, use update-crypto-policies; elsewhere set a SHA-2 MAC list, check, then reload.
+
+  # ------------------------------------------------------------------------------------------------------ noyau
+  - id: lin.noyau.aslr
+    objet: linux_hote
+    titre:
+      fr: Répartition aléatoire complète de l'espace d'adressage (ASLR)
+      en: Full address space layout randomisation (ASLR)
+    pourquoi:
+      fr: >-
+        L'ASLR place pile, bibliothèques et tas à des adresses imprévisibles : sans elle, l'exploitation d'un
+        débordement mémoire devient bien plus simple.
+      en: >-
+        ASLR places stack, libraries and heap at unpredictable addresses; without it, exploiting a memory overflow
+        becomes much easier.
+    references:
+      - {ref: anssi-bp028, id: R9}
+      - {ref: disa-stig-rhel9, id: RHEL-09-213070}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-213020}
+    gravite: haute
+    fait: sysctl.kernel.randomize_va_space
+    test: {op: eq, valeur: 2}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -rs 'randomize_va_space' /etc/sysctl.conf /etc/sysctl.d/ /usr/lib/sysctl.d/"}
+        - {langage: sh, texte: "echo 'kernel.randomize_va_space = 2' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Retirer le réglage qui désactive l'ASLR, fixer la valeur 2 dans un fichier lu en dernier, puis l'appliquer.
+        en: Remove the setting that disables ASLR, set the value 2 in a file read last, then apply it.
+
+  - id: lin.noyau.dmesg_restreint
+    objet: linux_hote
+    titre:
+      fr: Journal du noyau réservé aux administrateurs
+      en: Kernel log restricted to administrators
+    pourquoi:
+      fr: >-
+        Le tampon dmesg contient adresses noyau et détails matériels utiles à un attaquant local pour préparer une
+        élévation de privilèges.
+      en: >-
+        The dmesg buffer holds kernel addresses and hardware details that help a local attacker prepare a
+        privilege escalation.
+    references:
+      - {ref: anssi-bp028, id: R9}
+      - {ref: disa-stig-rhel9, id: RHEL-09-213010}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-213010}
+    gravite: basse
+    fait: sysctl.kernel.dmesg_restrict
+    test: {op: eq, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "echo 'kernel.dmesg_restrict = 1' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Fixer la valeur 1 dans un fichier lu en dernier, puis l'appliquer.
+        en: Set the value 1 in a file read last, then apply it.
+
+  - id: lin.noyau.ptrace
+    objet: linux_hote
+    titre:
+      fr: Traçage de processus (ptrace) restreint par Yama
+      en: Process tracing (ptrace) restricted by Yama
+    pourquoi:
+      fr: >-
+        Sans restriction, un processus compromis peut lire la mémoire de tous les processus du même utilisateur
+        (agents SSH, navigateurs, clés en mémoire).
+      en: >-
+        Without restriction, a compromised process can read the memory of every process of the same user (SSH
+        agents, browsers, keys in memory).
+    references:
+      - {ref: anssi-bp028, id: R11}
+      - {ref: disa-stig-rhel9, id: RHEL-09-213080}
+    gravite: moyenne
+    fait: sysctl.kernel.yama.ptrace_scope
+    test: {op: ge, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "echo 'kernel.yama.ptrace_scope = 1' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Fixer la valeur 1 (ou plus) dans un fichier lu en dernier, puis l'appliquer.
+        en: Set the value 1 (or higher) in a file read last, then apply it.
+      impact:
+        fr: gdb, strace ou un débogueur ne peuvent plus s'attacher à un processus déjà lancé sans être root.
+        en: gdb, strace or a debugger can no longer attach to an already running process without root.
+
+  - id: lin.noyau.bpf_non_privilegie
+    objet: linux_hote
+    titre:
+      fr: BPF interdit aux utilisateurs non privilégiés
+      en: BPF forbidden to unprivileged users
+    pourquoi:
+      fr: >-
+        L'appel bpf() a été la porte d'entrée de nombreuses élévations de privilèges ; un serveur n'a pas besoin
+        de l'ouvrir aux comptes ordinaires.
+      en: >-
+        The bpf() call has been the entry point of many privilege escalations; a server does not need to open it
+        to ordinary accounts.
+    references:
+      - {ref: anssi-bp028, id: R9}
+      - {ref: disa-stig-rhel9, id: RHEL-09-213075}
+    gravite: moyenne
+    fait: sysctl.kernel.unprivileged_bpf_disabled
+    test: {op: in, valeur: [1, 2]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "echo 'kernel.unprivileged_bpf_disabled = 1' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Fixer la valeur 1 (définitive jusqu'au redémarrage) dans un fichier lu en dernier, puis l'appliquer.
+        en: Set the value 1 (permanent until reboot) in a file read last, then apply it.
+
+  - id: lin.noyau.liens_symboliques
+    objet: linux_hote
+    titre:
+      fr: Liens symboliques protégés dans les répertoires partagés
+      en: Symbolic links protected in shared directories
+    pourquoi:
+      fr: >-
+        Sans cette protection, un utilisateur peut poser dans /tmp un lien vers un fichier sensible et faire écrire
+        dessus un programme privilégié (attaque par condition de course).
+      en: >-
+        Without this protection, a user can drop in /tmp a link to a sensitive file and get a privileged program to
+        write to it (race-condition attack).
+    references:
+      - {ref: anssi-bp028, id: R14}
+      - {ref: disa-stig-rhel9, id: RHEL-09-213035}
+    gravite: moyenne
+    fait: sysctl.fs.protected_symlinks
+    test: {op: eq, valeur: 1}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "echo 'fs.protected_symlinks = 1' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Fixer la valeur 1 dans un fichier lu en dernier, puis l'appliquer.
+        en: Set the value 1 in a file read last, then apply it.
+
+  - id: lin.noyau.suid_dumpable
+    objet: linux_hote
+    titre:
+      fr: Pas de vidage mémoire des programmes setuid
+      en: No core dumps of setuid programs
+    pourquoi:
+      fr: >-
+        Le vidage mémoire d'un programme setuid peut contenir des secrets (condensats, clés) lisibles ensuite par un
+        utilisateur ordinaire.
+      en: >-
+        The core dump of a setuid program can contain secrets (hashes, keys) later readable by an ordinary user.
+    references:
+      - {ref: anssi-bp028, id: R14}
+      - {ref: cis-debian, id: document}
+    gravite: moyenne
+    fait: sysctl.fs.suid_dumpable
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "echo 'fs.suid_dumpable = 0' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Fixer la valeur 0 dans un fichier lu en dernier, puis l'appliquer.
+        en: Set the value 0 in a file read last, then apply it.
+
+  # ----------------------------------------------------------------------------------------------------- réseau
+  - id: lin.reseau.ip_forward
+    objet: linux_hote
+    titre:
+      fr: Routage IPv4 coupé (hors hyperviseur et routeur)
+      en: IPv4 routing disabled (except hypervisors and routers)
+    pourquoi:
+      fr: >-
+        Un serveur qui route entre ses interfaces peut servir de passerelle pour contourner une segmentation
+        réseau. Les hyperviseurs (Proxmox, libvirt) sont exclus d'office ; un hôte Docker ou un routeur assumé se
+        règle par une exception.
+      en: >-
+        A server routing between its interfaces can be used as a gateway to bypass network segmentation.
+        Hypervisors (Proxmox, libvirt) are excluded; a Docker host or an intended router is handled by an
+        exception.
+    references:
+      - {ref: anssi-bp028, id: R12}
+      - {ref: disa-stig-rhel9, id: RHEL-09-253075}
+    gravite: moyenne
+    fait: sysctl.net.ipv4.ip_forward
+    quand: {fait: virt.hyperviseur, op: eq, valeur: false}
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -rs 'ip_forward' /etc/sysctl.conf /etc/sysctl.d/"}
+        - {langage: sh, texte: "echo 'net.ipv4.ip_forward = 0' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Vérifier qu'aucun service ne dépend du routage (conteneurs, VPN, NAT), puis fixer la valeur 0.
+        en: Check that no service depends on routing (containers, VPN, NAT), then set the value 0.
+      impact:
+        fr: Les conteneurs (Docker, Podman), VPN ou NAT portés par ce système perdent leur accès réseau.
+        en: Containers (Docker, Podman), VPNs or NAT hosted by this system lose network access.
+
+  - id: lin.reseau.redirections_icmp
+    objet: linux_hote
+    titre:
+      fr: Redirections ICMP refusées
+      en: ICMP redirects refused
+    pourquoi:
+      fr: >-
+        Une redirection ICMP forgée peut détourner le trafic de ce système vers une machine de l'attaquant.
+      en: >-
+        A forged ICMP redirect can divert this system's traffic to an attacker's machine.
+    references:
+      - {ref: anssi-bp028, id: R12}
+      - {ref: disa-stig-rhel9, id: RHEL-09-253015}
+    gravite: moyenne
+    fait: sysctl.net.ipv4.conf.all.accept_redirects
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "printf '%s\\n' 'net.ipv4.conf.all.accept_redirects = 0' 'net.ipv4.conf.default.accept_redirects = 0' 'net.ipv6.conf.all.accept_redirects = 0' 'net.ipv6.conf.default.accept_redirects = 0' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Fixer la valeur 0 pour all et default, en IPv4 et IPv6, puis l'appliquer.
+        en: Set the value 0 for all and default, IPv4 and IPv6, then apply it.
+
+  - id: lin.reseau.routage_source
+    objet: linux_hote
+    titre:
+      fr: Paquets à routage par la source refusés
+      en: Source-routed packets refused
+    pourquoi:
+      fr: >-
+        Le routage par la source laisse l'émetteur choisir le chemin du paquet, ce qui permet de contourner
+        filtrage et segmentation.
+      en: >-
+        Source routing lets the sender choose the packet's path, which can bypass filtering and segmentation.
+    references:
+      - {ref: anssi-bp028, id: R12}
+      - {ref: disa-stig-rhel9, id: RHEL-09-253020}
+    gravite: moyenne
+    fait: sysctl.net.ipv4.conf.all.accept_source_route
+    test: {op: eq, valeur: 0}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "printf '%s\\n' 'net.ipv4.conf.all.accept_source_route = 0' 'net.ipv4.conf.default.accept_source_route = 0' >> /etc/sysctl.d/99-zz-konfora.conf"}
+        - {langage: sh, texte: "sysctl -p /etc/sysctl.d/99-zz-konfora.conf"}
+      etapes:
+        fr: Fixer la valeur 0 pour all et default, puis l'appliquer.
+        en: Set the value 0 for all and default, then apply it.
+
+  - id: lin.reseau.services_obsoletes
+    objet: linux_hote
+    titre:
+      fr: Aucun service réseau en clair hérité en écoute
+      en: No legacy cleartext network service listening
+    pourquoi:
+      fr: >-
+        FTP, Telnet, TFTP, rlogin / rexec et rpcbind exposé font circuler identifiants et données en clair ou
+        révèlent les services du système ; ils ont des remplaçants chiffrés (SFTP, SSH).
+      en: >-
+        FTP, Telnet, TFTP, rlogin / rexec and exposed rpcbind carry credentials and data in clear text or reveal
+        the system's services; encrypted replacements exist (SFTP, SSH).
+    references:
+      - {ref: anssi-nt-ssh, id: R3}
+      - {ref: anssi-bp028, id: R80}
+      - {ref: disa-stig-rhel9, id: RHEL-09-215040}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-215035}
+    gravite: haute
+    fait: reseau.ports_externes
+    test: {op: disjoint, valeur: $ports}
+    parametres:
+      ports:
+        type: liste
+        defaut: [tcp/21, tcp/23, udp/69, tcp/111, udp/111, tcp/512, tcp/513]
+        libelle: {fr: Ports refusés hors boucle locale (proto/port), en: Ports refused outside loopback (proto/port)}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "ss -tulnp"}
+        - {langage: sh, texte: "systemctl disable --now rpcbind.socket rpcbind.service"}
+      etapes:
+        fr: >-
+          Repérer le service en écoute (ss -tulnp en root), puis l'arrêter, le désactiver et désinstaller le paquet
+          s'il n'est pas utilisé (vsftpd, telnetd, tftpd, rsh-server…). rpcbind est nécessaire à un serveur NFSv3 :
+          dans ce cas, le restreindre par le pare-feu.
+        en: >-
+          Find the listening service (ss -tulnp as root), then stop it, disable it and remove the package if unused
+          (vsftpd, telnetd, tftpd, rsh-server…). rpcbind is required by an NFSv3 server: in that case, restrict it
+          with the firewall.
+      impact:
+        fr: Arrêter rpcbind interrompt les partages NFSv3 servis ou montés par ce système.
+        en: Stopping rpcbind interrupts NFSv3 shares served or mounted by this system.
+
+  # ----------------------------------------------------------------------------------------------------- comptes
+  - id: lin.comptes.uid0_unique
+    objet: linux_hote
+    titre:
+      fr: root seul compte d'identifiant 0
+      en: root is the only account with UID 0
+    pourquoi:
+      fr: >-
+        Tout compte d'UID 0 a les pleins pouvoirs ; un second compte de ce type est souvent une porte dérobée et
+        ses actions ne se distinguent pas de celles de root.
+      en: >-
+        Any UID 0 account has full power; a second one is often a backdoor and its actions cannot be told apart
+        from root's.
+    references:
+      - {ref: disa-stig-rhel9, id: RHEL-09-411100}
+      - {ref: anssi-bp028, id: R33}
+    gravite: critique
+    fait: comptes.uid0
+    test: {op: subset, valeur: [root]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "awk -F: '$3 == 0 {{ print $1 }}' /etc/passwd"}
+      etapes:
+        fr: >-
+          Pour chaque compte d'UID 0 autre que root : vérifier son origine (installation, outil, intrusion), puis
+          lui donner un UID propre (usermod -u) ou le supprimer. En cas de doute sur une intrusion, traiter le
+          système comme compromis.
+        en: >-
+          For each UID 0 account other than root: check where it comes from (installation, tool, intrusion), then
+          give it its own UID (usermod -u) or delete it. If an intrusion is suspected, treat the system as
+          compromised.
+
+  - id: lin.comptes.sans_mot_de_passe
+    objet: linux_hote
+    titre:
+      fr: Aucun compte à mot de passe vide
+      en: No account with an empty password
+    pourquoi:
+      fr: >-
+        Un compte au mot de passe vide s'ouvre sans secret depuis la console, su ou tout service qui accepte les
+        mots de passe.
+      en: >-
+        An account with an empty password opens without any secret from the console, su or any service that
+        accepts passwords.
+    references:
+      - {ref: disa-stig-rhel9, id: RHEL-09-611155}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-611065}
+      - {ref: anssi-bp028, id: R31}
+    gravite: critique
+    fait: comptes.sans_mot_de_passe
+    test: {op: empty}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "awk -F: '$2 == \"\" {{ print $1 }}' /etc/shadow"}
+      etapes:
+        fr: Pour chaque compte listé, poser un mot de passe (passwd) ou le verrouiller (passwd -l / usermod -L).
+        en: For each listed account, set a password (passwd) or lock it (passwd -l / usermod -L).
+
+  - id: lin.comptes.hachage_faible
+    objet: linux_hote
+    titre:
+      fr: Mots de passe stockés avec un algorithme robuste
+      en: Passwords stored with a strong algorithm
+    pourquoi:
+      fr: >-
+        Les condensats DES ou MD5-crypt se cassent en quelques heures si /etc/shadow fuit ; SHA-512-crypt ou
+        yescrypt résistent bien mieux.
+      en: >-
+        DES or MD5-crypt hashes are cracked in hours if /etc/shadow leaks; SHA-512-crypt or yescrypt resist much
+        better.
+    references:
+      - {ref: anssi-bp028, id: R68}
+      - {ref: disa-stig-rhel9, id: RHEL-09-671015}
+    gravite: haute
+    fait: comptes.hachage_faible
+    test: {op: empty}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grep -E '^[[:space:]]*ENCRYPT_METHOD' /etc/login.defs"}
+      etapes:
+        fr: >-
+          Régler ENCRYPT_METHOD à YESCRYPT (Debian 11+, Ubuntu 22.04+) ou SHA512 (RHEL), puis faire changer le mot de
+          passe des comptes listés (passwd, ou chage -d 0 pour l'imposer à la prochaine connexion).
+        en: >-
+          Set ENCRYPT_METHOD to YESCRYPT (Debian 11+, Ubuntu 22.04+) or SHA512 (RHEL), then have the listed accounts
+          change their password (passwd, or chage -d 0 to force it at next login).
+
+  # ------------------------------------------------------------------------------------------------- mises à jour
+  - id: lin.maj.securite_en_attente
+    objet: linux_hote
+    titre:
+      fr: Correctifs de sécurité installés
+      en: Security updates installed
+    pourquoi:
+      fr: >-
+        Un correctif de sécurité publié mais non installé laisse ouverte une faille connue, souvent déjà exploitée.
+      en: >-
+        A security fix that is published but not installed leaves a known flaw open, often already exploited.
+    references:
+      - {ref: anssi-bp028, id: R61}
+      - {ref: disa-stig-rhel9, id: RHEL-09-211015}
+      - {ref: debian-securite, id: Keeping your Debian system secure}
+    gravite: haute
+    fait: maj.securite_en_attente
+    test: {op: le, valeur: $maxi}
+    parametres:
+      maxi: {type: entier, defaut: 0, min: 0, max: 100, libelle: {fr: Correctifs en attente tolérés, en: Pending fixes tolerated}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "apt-get update && apt-get upgrade"}
+        - {langage: sh, texte: "dnf upgrade --security"}
+      etapes:
+        fr: >-
+          Installer les correctifs dans la fenêtre de maintenance (apt sous Debian / Ubuntu, dnf sous RHEL), puis
+          redémarrer si le noyau, la libc ou systemd ont changé (needrestart ou dnf needs-restarting l'indiquent).
+          konfora lit l'état des listes déjà téléchargées : un apt-get update récent rend le compte exact.
+        en: >-
+          Install the fixes in the maintenance window (apt on Debian / Ubuntu, dnf on RHEL), then reboot if the
+          kernel, libc or systemd changed (needrestart or dnf needs-restarting tell). konfora reads the package lists
+          already downloaded: a recent apt-get update makes the count exact.
+      redemarrage: true
+      impact:
+        fr: Les services mis à jour redémarrent ; un nouveau noyau n'est actif qu'après redémarrage du système.
+        en: Updated services restart; a new kernel is active only after a system reboot.
+
+  - id: lin.os.maintenu
+    objet: linux_hote
+    titre:
+      fr: Version de distribution encore maintenue
+      en: Distribution release still supported
+    pourquoi:
+      fr: >-
+        Une version en fin de vie ne reçoit plus de correctifs : chaque faille découverte reste ouverte pour
+        toujours.
+      en: >-
+        An end-of-life release no longer gets fixes: every flaw found stays open forever.
+    references:
+      - {ref: disa-stig-rhel9, id: RHEL-09-211010}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-211000}
+      - {ref: anssi-bp028, id: R61}
+    gravite: haute
+    fait: os.cle
+    test: {op: in, valeur: $versions}
+    parametres:
+      versions:
+        type: liste
+        defaut: [debian-12, debian-13, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, rhel-8, rhel-9, rhel-10, rocky-8,
+                 rocky-9, rocky-10, almalinux-8, almalinux-9, almalinux-10, centos-10]
+        libelle: {fr: Versions maintenues (id-version de os-release), en: Supported releases (os-release id-version)}
+    correction:
+      mode: manuel
+      etapes:
+        fr: >-
+          Planifier la mise à niveau vers une version maintenue (montée de version en place ou réinstallation),
+          après sauvegarde et essai sur une copie. Mettre la liste des versions maintenues à jour dans le profil au
+          fil des fins de vie annoncées par les éditeurs.
+        en: >-
+          Plan the upgrade to a supported release (in-place upgrade or reinstallation), after a backup and a trial
+          on a copy. Keep the supported-release list in the profile up to date as vendors announce end of life.
+      redemarrage: true
+      impact:
+        fr: Une montée de version majeure change des paquets et des configurations ; elle exige une fenêtre de maintenance.
+        en: A major upgrade changes packages and configurations; it needs a maintenance window.
+
+  # ------------------------------------------------------------------------------------------- services de base
+  - id: lin.temps.synchronise
+    objet: linux_hote
+    titre:
+      fr: Horloge synchronisée par NTP
+      en: Clock synchronised by NTP
+    pourquoi:
+      fr: >-
+        Des horloges décalées rendent les journaux impossibles à corréler et font échouer Kerberos, TLS et les
+        jetons à usage unique.
+      en: >-
+        Drifting clocks make logs impossible to correlate and break Kerberos, TLS and one-time tokens.
+    references:
+      - {ref: disa-stig-rhel9, id: RHEL-09-252015}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-252015}
+    gravite: moyenne
+    fait: temps.synchronise
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "timedatectl show -p NTP -p NTPSynchronized"}
+        - {langage: sh, texte: "timedatectl set-ntp true"}
+      etapes:
+        fr: Activer un client NTP (chrony ou systemd-timesyncd) pointant vers les serveurs de temps internes, puis vérifier la synchronisation.
+        en: Enable an NTP client (chrony or systemd-timesyncd) pointing to the internal time servers, then check synchronisation.
+
+  - id: lin.journal.distant
+    objet: linux_hote
+    titre:
+      fr: Journaux envoyés vers un serveur central
+      en: Logs sent to a central server
+    pourquoi:
+      fr: >-
+        Un attaquant qui prend la main efface d'abord les journaux locaux ; une copie à distance garde la trace et
+        permet de corréler plusieurs systèmes.
+      en: >-
+        An attacker who takes over first wipes local logs; a remote copy keeps the trail and allows correlating
+        several systems.
+    references:
+      - {ref: anssi-bp028, id: R71}
+      - {ref: disa-stig-rhel9, id: RHEL-09-652055}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-653020}
+      - {ref: rhel9-durcissement, id: "16. Configuring a remote logging solution"}
+    gravite: moyenne
+    fait: journal.distant
+    test: {op: eq, valeur: true}
+    parametres:
+      serveur:
+        type: texte
+        defaut: journaux.example.org
+        libelle: {fr: Serveur de journaux (pour la commande proposée), en: Log server (for the suggested command)}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "printf '*.* @@%s:514\\n' {serveur} > /etc/rsyslog.d/90-konfora-distant.conf"}
+        - {langage: sh, texte: "systemctl restart rsyslog"}
+      etapes:
+        fr: >-
+          Configurer rsyslog (ou syslog-ng, ou systemd-journal-upload) pour envoyer les journaux au serveur central,
+          de préférence en TCP et en TLS, puis vérifier leur arrivée.
+        en: >-
+          Configure rsyslog (or syslog-ng, or systemd-journal-upload) to send logs to the central server, preferably
+          over TCP with TLS, then check they arrive.
+
+  - id: lin.audit.actif
+    objet: linux_hote
+    titre:
+      fr: Service d'audit (auditd) actif
+      en: Audit service (auditd) running
+    pourquoi:
+      fr: >-
+        auditd trace les actions sensibles (changements de comptes, élévations, accès aux fichiers critiques) que
+        les journaux ordinaires ne voient pas.
+      en: >-
+        auditd records sensitive actions (account changes, elevations, access to critical files) that ordinary
+        logs do not see.
+    references:
+      - {ref: anssi-bp028, id: R73}
+      - {ref: disa-stig-rhel9, id: RHEL-09-653015}
+      - {ref: rhel9-durcissement, id: "12. Auditing the system"}
+    gravite: moyenne
+    fait: audit.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "apt-get install auditd || dnf install audit"}
+        - {langage: sh, texte: "systemctl enable --now auditd"}
+      etapes:
+        fr: Installer le paquet d'audit, activer le service, puis charger un jeu de règles adapté (augenrules).
+        en: Install the audit package, enable the service, then load a suitable rule set (augenrules).
+
+  - id: lin.parefeu.actif
+    objet: linux_hote
+    titre:
+      fr: Pare-feu local actif et filtrant en entrée
+      en: Local firewall active and filtering inbound
+    pourquoi:
+      fr: >-
+        Le pare-feu local limite les services joignables à ceux voulus, même si un service est installé ou ouvert
+        par erreur.
+      en: >-
+        The local firewall limits reachable services to the intended ones, even if a service is installed or
+        opened by mistake.
+    references:
+      - {ref: anssi-bp028, id: R80}
+      - {ref: disa-stig-rhel9, id: RHEL-09-251015}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-251015}
+    gravite: haute
+    fait: parefeu.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "firewall-cmd --list-all"}
+        - {langage: sh, texte: "ufw allow OpenSSH && ufw enable"}
+      etapes:
+        fr: >-
+          Choisir l'outil de la distribution (firewalld sous RHEL, ufw ou nftables sous Debian / Ubuntu, pare-feu
+          intégré sous Proxmox), autoriser d'abord SSH et les services utiles depuis les réseaux voulus, puis
+          activer le filtrage en entrée.
+        en: >-
+          Pick the distribution's tool (firewalld on RHEL, ufw or nftables on Debian / Ubuntu, built-in firewall on
+          Proxmox), first allow SSH and the needed services from the intended networks, then enable inbound
+          filtering.
+      impact:
+        fr: >-
+          Activer le filtrage sans avoir autorisé SSH coupe la session en cours et toute administration à distance :
+          ouvrir SSH AVANT d'activer, et garder une console à portée.
+        en: >-
+          Enabling filtering without allowing SSH first cuts the current session and all remote administration:
+          open SSH BEFORE enabling, and keep a console at hand.
+
+  - id: lin.mac.actif
+    objet: linux_hote
+    titre:
+      fr: Contrôle d'accès obligatoire actif (AppArmor ou SELinux)
+      en: Mandatory access control active (AppArmor or SELinux)
+    pourquoi:
+      fr: >-
+        AppArmor ou SELinux confinent chaque service à ce dont il a besoin : un service compromis ne peut pas lire
+        ou modifier le reste du système.
+      en: >-
+        AppArmor or SELinux confine each service to what it needs: a compromised service cannot read or modify the
+        rest of the system.
+    references:
+      - {ref: anssi-bp028, id: R37}
+      - {ref: anssi-bp028, id: R45}
+      - {ref: anssi-bp028, id: R46}
+      - {ref: disa-stig-rhel9, id: RHEL-09-431010}
+      - {ref: disa-stig-ubuntu2204, id: UBTU-22-431015}
+    gravite: haute
+    fait: mac.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "getenforce; grep '^SELINUX=' /etc/selinux/config"}
+        - {langage: sh, texte: "aa-status"}
+      etapes:
+        fr: >-
+          RHEL : remettre SELINUX=enforcing dans /etc/selinux/config (après un passage en permissive pour relever
+          les refus) et redémarrer. Debian / Ubuntu : activer apparmor.service et passer les profils en mode
+          enforce.
+        en: >-
+          RHEL: set SELINUX=enforcing back in /etc/selinux/config (after a permissive pass to collect denials) and
+          reboot. Debian / Ubuntu: enable apparmor.service and switch profiles to enforce mode.
+      redemarrage: true
+      impact:
+        fr: >-
+          Un service mal étiqueté ou sans profil adapté peut être bloqué : passer d'abord en mode permissive /
+          complain et lire les refus avant d'imposer.
+        en: >-
+          A mislabelled service or one without a suitable profile can be blocked: go through permissive / complain
+          mode first and read the denials before enforcing.
+
+  # ---------------------------------------------------------------------------------- montages, fichiers, boot
+  - id: lin.montage.tmp_options
+    objet: linux_hote
+    titre:
+      fr: /tmp monté à part, sans périphériques, setuid ni exécution
+      en: /tmp mounted separately without devices, setuid or execution
+    pourquoi:
+      fr: >-
+        /tmp est inscriptible par tous : l'y empêcher d'exécuter des programmes, des setuid ou des fichiers de
+        périphérique coupe un chemin classique d'installation d'outils d'attaque.
+      en: >-
+        /tmp is writable by everyone: preventing programs, setuid files or device files there cuts a classic way
+        to drop attack tools.
+    references:
+      - {ref: anssi-bp028, id: R28}
+      - {ref: disa-stig-rhel9, id: RHEL-09-231015}
+      - {ref: disa-stig-rhel9, id: RHEL-09-231130}
+    gravite: moyenne
+    fait: montage.tmp.options_manquantes
+    test: {op: empty}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "findmnt /tmp"}
+        - {langage: sh, texte: "systemctl edit tmp.mount"}
+      etapes:
+        fr: >-
+          Monter /tmp en tmpfs (tmp.mount de systemd, ou entrée fstab) avec les options nodev,nosuid,noexec, puis
+          redémarrer ou remonter. Sous Debian, prévoir que certains scripts de paquets exécutent dans /tmp (voir
+          la note de R28 sur les mises à jour).
+        en: >-
+          Mount /tmp as tmpfs (systemd tmp.mount, or an fstab entry) with nodev,nosuid,noexec, then reboot or
+          remount. On Debian, some package scripts run from /tmp (see the R28 note on updates).
+      redemarrage: true
+      impact:
+        fr: Les installateurs ou scripts qui exécutent depuis /tmp échouent tant qu'ils n'utilisent pas un autre répertoire.
+        en: Installers or scripts that execute from /tmp fail until they use another directory.
+
+  - id: lin.fichiers.shadow_droits
+    objet: linux_hote
+    titre:
+      fr: /etc/shadow illisible par les utilisateurs ordinaires
+      en: /etc/shadow unreadable by ordinary users
+    pourquoi:
+      fr: >-
+        /etc/shadow contient les condensats des mots de passe : lisible, il permet de les casser hors ligne.
+      en: >-
+        /etc/shadow holds the password hashes: if readable, they can be cracked offline.
+    references:
+      - {ref: anssi-bp028, id: R50}
+      - {ref: disa-stig-rhel9, id: RHEL-09-232270}
+    gravite: moyenne
+    fait: perm.etc_shadow.mode
+    test: {op: regex, valeur: "^0[0-6][0-4]0$"}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "chown root:root /etc/shadow && chmod 0000 /etc/shadow"}
+        - {langage: sh, texte: "chown root:shadow /etc/shadow && chmod 0640 /etc/shadow"}
+      etapes:
+        fr: >-
+          RHEL : propriétaire root:root, droits 0000. Debian / Ubuntu : root:shadow, droits 0640 (le groupe shadow
+          sert aux outils de verrouillage d'écran et à unix_chkpwd).
+        en: >-
+          RHEL: owner root:root, mode 0000. Debian / Ubuntu: root:shadow, mode 0640 (the shadow group is used by
+          screen lockers and unix_chkpwd).
+
+  - id: lin.boot.grub_mot_de_passe
+    objet: linux_hote
+    titre:
+      fr: Chargeur de démarrage protégé par mot de passe
+      en: Boot loader protected by a password
+    pourquoi:
+      fr: >-
+        Sans mot de passe GRUB, quiconque a accès à la console peut modifier la ligne de commande du noyau (init=,
+        mode secours) et obtenir un shell root sans authentification.
+      en: >-
+        Without a GRUB password, anyone with console access can edit the kernel command line (init=, rescue mode)
+        and get a root shell without authentication.
+    references:
+      - {ref: anssi-bp028, id: R5}
+      - {ref: disa-stig-rhel9, id: RHEL-09-212010}
+    gravite: basse
+    fait: boot.grub_mot_de_passe
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: sh, texte: "grub2-setpassword"}
+        - {langage: sh, texte: "grub-mkpasswd-pbkdf2"}
+      etapes:
+        fr: >-
+          RHEL : grub2-setpassword. Debian / Ubuntu : générer un condensat avec grub-mkpasswd-pbkdf2, le déclarer
+          avec set superusers et password_pbkdf2 dans /etc/grub.d/40_custom (en marquant l'entrée par défaut
+          --unrestricted pour garder le démarrage automatique), puis update-grub.
+        en: >-
+          RHEL: grub2-setpassword. Debian / Ubuntu: generate a hash with grub-mkpasswd-pbkdf2, declare it with set
+          superusers and password_pbkdf2 in /etc/grub.d/40_custom (marking the default entry --unrestricted to keep
+          unattended boot), then update-grub.
+      impact:
+        fr: Sans l'option --unrestricted sur l'entrée par défaut, le système attend le mot de passe à chaque démarrage.
+        en: Without --unrestricted on the default entry, the system waits for the password at every boot.

@@ -1,0 +1,948 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles maison konfora pour Windows Server 2022 / 2025 (faits produits par collecteurs/windows-hyperv.ps1, importés
+# par l'analyseur « konfora »). Titres, raisons et corrections écrits par le projet ; les référentiels sont cités par
+# leur seul identifiant (aucun texte de STIG, de benchmark CIS ni de guide Microsoft / ANSSI recopié).
+# Sources et correspondances vérifiées : docs/etude/windows-hyperv.md.
+plateforme: windows
+version: "2026.12.1"
+objets:
+  windows_hote: {fr: Serveur Windows, en: Windows server}
+references:
+  disa-stig-ws2022:
+    titre: Microsoft Windows Server 2022 Security Technical Implementation Guide
+    editeur: DISA
+    version: "V2R11 (2026-08-19) ; identifiants V- stables depuis V2R4"
+    url: https://www.stigviewer.com/stigs/microsoft_windows_server_2022
+    licence: "domaine public (œuvre du gouvernement des États-Unis) ; identifiants cités seulement"
+  ms-baseline-ws:
+    titre: Microsoft Security Compliance Toolkit — Windows Server 2022 / 2025 Security Baseline
+    editeur: Microsoft
+    version: "Windows Server 2022 ; Windows Server 2025 (2602)"
+    url: https://www.microsoft.com/en-us/download/details.aspx?id=55319
+    licence: "aucune licence indiquée sur la page de téléchargement (conditions d'utilisation du site Microsoft) ; non redistribué, noms de réglages cités seulement"
+  ms-baseline-ws2025-blog:
+    titre: Windows Server 2025 Security Baseline (annonce et liste des changements)
+    editeur: Microsoft (Microsoft Security Baselines blog)
+    version: "2025-01"
+    url: https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-server-2025-security-baseline/4358733
+    licence: "conditions d'utilisation Microsoft Tech Community (non vérifiée) ; noms de réglages cités seulement"
+  anssi-essentiels-serveur-membre:
+    titre: "Les Essentiels de l'ANSSI — Windows Server : sécurisation initiale d'un serveur membre"
+    editeur: ANSSI
+    version: "v1.0 (10/2025)"
+    url: https://messervices.cyber.gouv.fr/documents-guides/anssi_essentiels_serveur-Windows-membre-AD-DS_v1.0.pdf
+    licence: "non indiquée sur le document ; sections citées seulement"
+  cis-ws2022:
+    titre: CIS Microsoft Windows Server 2022 Benchmark
+    editeur: Center for Internet Security
+    version: "non vérifiée"
+    url: https://www.cisecurity.org/benchmark/microsoft_windows_server
+    licence: "CC BY-NC-SA 4.0 et conditions du CIS ; correspondance au niveau du document seulement, rien n'est reproduit"
+  ms-learn-smb1:
+    titre: How to detect, enable and disable SMBv1, SMBv2, and SMBv3 in Windows
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/detect-enable-and-disable-smbv1-v2-v3
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-tls:
+    titre: Transport Layer Security (TLS) registry settings
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-lsa:
+    titre: Configure added LSA protection
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-laps:
+    titre: Configure policy settings for Windows LAPS
+    editeur: Microsoft Learn
+    version: "mise à jour 2026-07-06"
+    url: https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-management-policy-settings
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-dnsclient:
+    titre: Policy CSP — ADMX_DnsClient
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-dnsclient
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-netbios:
+    titre: Win32_NetworkAdapterConfiguration class
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-networkadapterconfiguration
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-lmauth:
+    titre: "Network security: LAN Manager authentication level"
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-lan-manager-authentication-level
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-services:
+    titre: Guidance on disabling system services on Windows Server with Desktop Experience
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-autologon:
+    titre: Turn on automatic logon in Windows
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/troubleshoot/windows-server/user-profiles-and-logon/turn-on-automatic-logon
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+  ms-learn-credguard:
+    titre: Credential Guard overview
+    editeur: Microsoft Learn
+    version: "consulté le 2026-12-28"
+    url: https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/
+    licence: "documentation Microsoft Learn (licence non vérifiée) ; citée seulement"
+
+regles:
+  # ------------------------------------------------------------------------------------------------------ SMB
+  - id: win.smb.smb1_serveur
+    objet: windows_hote
+    titre: {fr: SMBv1 désactivé sur le serveur SMB, en: SMBv1 disabled on the SMB server}
+    pourquoi:
+      fr: 'SMBv1 est un protocole ancien, sans les protections des versions 2 et 3 (intégrité de pré-authentification, chiffrement) ; il a servi de porte d''entrée à des vers comme WannaCry.'
+      en: 'SMBv1 is a legacy protocol lacking the protections of versions 2 and 3 (pre-authentication integrity, encryption); worms such as WannaCry spread through it.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254276}
+      - {ref: ms-learn-smb1, id: "Disable SMBv1 on the SMB server"}
+    gravite: haute
+    fait: smb.serveur.smb1
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force"}
+        - {langage: powershell, texte: "Uninstall-WindowsFeature -Name FS-SMB1"}
+      etapes:
+        fr: 'Désactiver SMBv1 côté serveur, puis retirer la fonctionnalité FS-SMB1 et redémarrer.'
+        en: 'Disable SMBv1 on the server side, then remove the FS-SMB1 feature and restart.'
+      impact:
+        fr: 'Les clients qui ne parlent que SMBv1 (Windows XP / 2003, anciens copieurs, scanners ou NAS) ne pourront plus ouvrir les partages de ce serveur.'
+        en: 'Clients that only speak SMBv1 (Windows XP / 2003, old copiers, scanners or NAS) will no longer reach this server''s shares.'
+      redemarrage: true
+
+  - id: win.smb.smb1_client
+    objet: windows_hote
+    titre: {fr: Pilote client SMBv1 désactivé, en: SMBv1 client driver disabled}
+    pourquoi:
+      fr: 'Le client SMBv1 permet à ce serveur de se connecter en SMBv1 à un partage, ce qui expose ses identifiants à un protocole faible.'
+      en: 'The SMBv1 client lets this server connect to shares over SMBv1, exposing its credentials to a weak protocol.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254277}
+      - {ref: ms-learn-smb1, id: "Disable SMBv1 on the SMB client"}
+    gravite: moyenne
+    fait: smb.client.smb1
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "sc.exe config lanmanworkstation depend= bowser/mrxsmb20/nsi"}
+        - {langage: powershell, texte: "sc.exe config mrxsmb10 start= disabled"}
+      impact:
+        fr: 'Ce serveur ne pourra plus ouvrir de partage SMBv1 (ancien NAS, ancien serveur de fichiers).'
+        en: 'This server will no longer open SMBv1 shares (old NAS, old file server).'
+      redemarrage: true
+
+  - id: win.smb.signature_serveur
+    objet: windows_hote
+    titre: {fr: Signature SMB exigée par le serveur, en: SMB signing required by the server}
+    pourquoi:
+      fr: 'Sans signature exigée, un attaquant placé sur le réseau peut relayer une authentification NTLM vers ce serveur ou modifier les échanges SMB.'
+      en: 'Without required signing, an on-path attacker can relay NTLM authentication to this server or tamper with SMB traffic.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254463}
+      - {ref: cis-ws2022, id: document}
+    gravite: haute
+    fait: smb.serveur.signature_requise
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-SmbServerConfiguration -RequireSecuritySignature $true -Force"}
+      etapes:
+        fr: 'Par stratégie de groupe, régler « Serveur réseau Microsoft - signer numériquement les communications (toujours) » sur Activé.'
+        en: 'Through Group Policy, set "Microsoft network server - Digitally sign communications (always)" to Enabled.'
+      impact:
+        fr: 'Les clients incapables de signer (très anciens systèmes ou appareils) sont refusés ; léger coût processeur sur les gros transferts.'
+        en: 'Clients unable to sign (very old systems or appliances) are refused; small CPU cost on large transfers.'
+
+  - id: win.smb.signature_client
+    objet: windows_hote
+    titre: {fr: Signature SMB exigée par le client, en: SMB signing required by the client}
+    pourquoi:
+      fr: 'Le client SMB de ce serveur doit refuser une session non signée, sinon ses connexions sortantes peuvent être interceptées et modifiées.'
+      en: 'This server''s SMB client must refuse unsigned sessions, otherwise its outgoing connections can be intercepted and altered.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254460}
+    gravite: moyenne
+    fait: smb.client.signature_requise
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-SmbClientConfiguration -RequireSecuritySignature $true -Force"}
+      impact:
+        fr: 'Les partages hébergés par des serveurs qui ne signent pas deviennent inaccessibles depuis ce serveur.'
+        en: 'Shares hosted on servers that do not sign become unreachable from this server.'
+
+  - id: win.smb.invite_non_securise
+    objet: windows_hote
+    titre: {fr: Connexions SMB invité non sécurisées refusées, en: Insecure SMB guest logons refused}
+    pourquoi:
+      fr: 'Une connexion invité SMB n''authentifie pas le serveur distant ; un faux serveur peut alors fournir des fichiers piégés.'
+      en: 'An SMB guest logon does not authenticate the remote server, so a rogue server can deliver tampered files.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254339}
+    gravite: moyenne
+    fait: smb.client.invite_non_securise
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-SmbClientConfiguration -EnableInsecureGuestLogons $false -Force"}
+      impact:
+        fr: 'Les NAS ou partages accessibles seulement en invité ne sont plus joignables depuis ce serveur.'
+        en: 'NAS devices or shares reachable only as guest are no longer reachable from this server.'
+
+  # -------------------------------------------------------------------------------------- résolution de noms
+  - id: win.reseau.llmnr
+    objet: windows_hote
+    titre: {fr: LLMNR désactivé, en: LLMNR disabled}
+    pourquoi:
+      fr: 'LLMNR répond à des requêtes de noms diffusées sur le réseau local ; un poste malveillant peut s''y faire passer pour un serveur et capturer des authentifications.'
+      en: 'LLMNR answers name queries multicast on the local link; a rogue host can impersonate a server and capture authentications.'
+    references:
+      - {ref: ms-learn-dnsclient, id: Turn_Off_Multicast}
+      - {ref: cis-ws2022, id: document}
+    gravite: moyenne
+    fait: reseau.llmnr.actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' -Force | Out-Null"}
+        - {langage: powershell, texte: "New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' -Name EnableMulticast -PropertyType DWord -Value 0 -Force"}
+      etapes:
+        fr: 'De préférence par stratégie de groupe — Configuration ordinateur, Modèles d''administration, Réseau, Client DNS, « Désactiver la résolution de noms multidiffusion » sur Activé.'
+        en: 'Preferably through Group Policy — Computer Configuration, Administrative Templates, Network, DNS Client, "Turn off multicast name resolution" set to Enabled.'
+      impact:
+        fr: 'Les noms qui ne se résolvent que par LLMNR (pas d''entrée DNS) ne sont plus trouvés.'
+        en: 'Names that only resolve through LLMNR (no DNS record) are no longer found.'
+
+  # ---------------------------------------------------------------------------------------------- NTLM, LSA
+  - id: win.ntlm.niveau_lm
+    objet: windows_hote
+    titre: {fr: NTLMv2 seul accepté (LM et NTLMv1 refusés), en: NTLMv2 only (LM and NTLMv1 refused)}
+    pourquoi:
+      fr: 'Les réponses LM et NTLMv1 se cassent facilement hors ligne ; le niveau 5 n''envoie que NTLMv2 et refuse LM et NTLM.'
+      en: 'LM and NTLMv1 responses are easily cracked offline; level 5 only sends NTLMv2 and refuses LM and NTLM.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254475}
+      - {ref: ms-learn-lmauth, id: LmCompatibilityLevel}
+    gravite: haute
+    fait: ntlm.lmcompatibilitylevel
+    test: {op: eq, valeur: 5}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name LmCompatibilityLevel -Type DWord -Value 5"}
+      etapes:
+        fr: 'De préférence par stratégie de groupe — « Sécurité réseau - niveau d''authentification LAN Manager » sur « Envoyer uniquement les réponses NTLMv2. Refuser LM et NTLM ».'
+        en: 'Preferably through Group Policy — "Network security - LAN Manager authentication level" set to "Send NTLMv2 response only. Refuse LM & NTLM".'
+      impact:
+        fr: 'Les systèmes ou appareils qui n''utilisent que LM ou NTLMv1 ne peuvent plus s''authentifier auprès de ce serveur.'
+        en: 'Systems or appliances that only use LM or NTLMv1 can no longer authenticate to this server.'
+
+  - id: win.cred.wdigest
+    objet: windows_hote
+    titre: {fr: WDigest ne garde pas les mots de passe en mémoire, en: WDigest does not keep passwords in memory}
+    pourquoi:
+      fr: 'Avec UseLogonCredential à 1, le mot de passe des sessions ouvertes reste lisible en clair dans la mémoire de LSASS.'
+      en: 'With UseLogonCredential set to 1, signed-in users'' passwords stay readable in clear text in LSASS memory.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254334}
+    gravite: haute
+    fait: cred.wdigest_actif
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest' -Name UseLogonCredential -Type DWord -Value 0"}
+      impact:
+        fr: 'Les rares applications qui s''appuient sur l''authentification Digest avec mot de passe en mémoire devront redemander le mot de passe.'
+        en: 'The rare applications relying on Digest authentication with an in-memory password will have to prompt again.'
+
+  - id: win.cred.lsa_ppl
+    objet: windows_hote
+    titre: {fr: LSASS protégé (processus PPL), en: LSASS protected (PPL process)}
+    pourquoi:
+      fr: 'Lancé en processus protégé, LSASS refuse la lecture de sa mémoire et le chargement de modules non signés, ce qui gêne le vol d''identifiants.'
+      en: 'Running as a protected process, LSASS refuses memory reads and unsigned modules, which hinders credential theft.'
+    references:
+      - {ref: ms-baseline-ws2025-blog, id: "Configures LSASS to run as a protected process"}
+      - {ref: ms-learn-lsa, id: RunAsPPL}
+    gravite: haute
+    fait: lsa.runasppl
+    test: {op: in, valeur: [1, 2]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name RunAsPPL -Type DWord -Value 1"}
+      etapes:
+        fr: 'Tester d''abord en mode audit (AuditLevel = 8 sous Image File Execution Options\LSASS.exe) et relire le journal CodeIntegrity ; la valeur 1 verrouille le réglage dans une variable UEFI.'
+        en: 'Test first in audit mode (AuditLevel = 8 under Image File Execution Options\LSASS.exe) and review the CodeIntegrity log; value 1 locks the setting in a UEFI variable.'
+      impact:
+        fr: 'Les modules LSA non signés (certains antivirus, cartes à puce, filtres de mot de passe) ne se chargent plus.'
+        en: 'Unsigned LSA modules (some antivirus, smart card, password filter plug-ins) no longer load.'
+      redemarrage: true
+
+  - id: win.cred.credential_guard
+    objet: windows_hote
+    titre: {fr: Credential Guard actif, en: Credential Guard running}
+    pourquoi:
+      fr: 'Credential Guard isole les secrets de domaine dans un environnement protégé par la virtualisation ; un administrateur compromis ne peut plus les extraire de LSASS.'
+      en: 'Credential Guard isolates domain secrets in a virtualization-protected environment, so a compromised administrator cannot extract them from LSASS.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254441}
+      - {ref: anssi-essentiels-serveur-membre, id: "§3 Configuration post-installation (VBS, Credential Guard)"}
+      - {ref: ms-learn-credguard, id: "Default enablement on Windows Server"}
+    gravite: moyenne
+    fait: cred.credential_guard
+    quand:
+      - {fait: systeme.membre_domaine, op: eq, valeur: true}
+      - {fait: systeme.controleur_domaine, op: eq, valeur: false}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Par stratégie de groupe — Configuration ordinateur, Modèles d''administration, Système, Device Guard, « Activer la sécurité basée sur la virtualisation », avec Credential Guard « Activé avec verrouillage UEFI » ou « sans verrouillage » ; TPM 2.0 et démarrage sécurisé requis.'
+        en: 'Through Group Policy — Computer Configuration, Administrative Templates, System, Device Guard, "Turn On Virtualization Based Security", with Credential Guard "Enabled with UEFI lock" or "without lock"; TPM 2.0 and Secure Boot required.'
+      impact:
+        fr: 'La délégation CredSSP ne fonctionne plus (migration dynamique Hyper-V en CredSSP notamment) ; NTLMv1, MS-CHAPv2 et la délégation Kerberos non contrainte ne reçoivent plus les identifiants.'
+        en: 'CredSSP delegation stops working (notably Hyper-V live migration with CredSSP); NTLMv1, MS-CHAPv2 and unconstrained Kerberos delegation no longer receive credentials.'
+      redemarrage: true
+
+  # ------------------------------------------------------------------------------------------ SCHANNEL (TLS)
+  - id: win.tls.ssl3_serveur
+    objet: windows_hote
+    titre: {fr: SSL 3.0 non activé côté serveur, en: SSL 3.0 not enabled server-side}
+    pourquoi:
+      fr: 'SSL 3.0 est cassé (attaque POODLE) ; il ne doit jamais être réactivé dans SCHANNEL.'
+      en: 'SSL 3.0 is broken (POODLE attack); it must never be re-enabled in SCHANNEL.'
+    references:
+      - {ref: ms-learn-tls, id: "SSL 3.0 — Server Enabled / DisabledByDefault"}
+      - {ref: cis-ws2022, id: document}
+    gravite: haute
+    fait: tls.ssl3.serveur
+    test: {op: not_in, valeur: [active]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "New-Item -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\SSL 3.0\\Server' -Force | Out-Null"}
+        - {langage: powershell, texte: "New-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\SSL 3.0\\Server' -Name Enabled -PropertyType DWord -Value 0 -Force"}
+      redemarrage: true
+
+  - id: win.tls.tls10_serveur
+    objet: windows_hote
+    titre: {fr: TLS 1.0 désactivé côté serveur, en: TLS 1.0 disabled server-side}
+    pourquoi:
+      fr: 'TLS 1.0 n''offre plus de garanties suffisantes ; le désactiver explicitement évite qu''un client le négocie.'
+      en: 'TLS 1.0 no longer offers adequate guarantees; disabling it explicitly prevents clients from negotiating it.'
+    references:
+      - {ref: ms-learn-tls, id: "TLS 1.0 — Server Enabled"}
+      - {ref: cis-ws2022, id: document}
+    gravite: moyenne
+    fait: tls.tls10.serveur
+    test: {op: eq, valeur: desactive}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "New-Item -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.0\\Server' -Force | Out-Null"}
+        - {langage: powershell, texte: "New-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.0\\Server' -Name Enabled -PropertyType DWord -Value 0 -Force"}
+      impact:
+        fr: 'Les clients limités à TLS 1.0 (anciens systèmes, anciens pilotes SQL Server ou .NET non configurés) ne se connectent plus aux services TLS de ce serveur (RDP, IIS, LDAPS…).'
+        en: 'Clients limited to TLS 1.0 (old systems, old SQL Server drivers or unconfigured .NET) can no longer reach this server''s TLS services (RDP, IIS, LDAPS…).'
+      redemarrage: true
+
+  - id: win.tls.tls11_serveur
+    objet: windows_hote
+    titre: {fr: TLS 1.1 désactivé côté serveur, en: TLS 1.1 disabled server-side}
+    pourquoi:
+      fr: 'TLS 1.1 partage les faiblesses de TLS 1.0 ; seuls TLS 1.2 et 1.3 devraient rester négociables.'
+      en: 'TLS 1.1 shares TLS 1.0''s weaknesses; only TLS 1.2 and 1.3 should remain negotiable.'
+    references:
+      - {ref: ms-learn-tls, id: "TLS 1.1 — Server Enabled"}
+      - {ref: cis-ws2022, id: document}
+    gravite: moyenne
+    fait: tls.tls11.serveur
+    test: {op: eq, valeur: desactive}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "New-Item -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.1\\Server' -Force | Out-Null"}
+        - {langage: powershell, texte: "New-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.1\\Server' -Name Enabled -PropertyType DWord -Value 0 -Force"}
+      impact:
+        fr: 'Les clients limités à TLS 1.1 ne se connectent plus aux services TLS de ce serveur.'
+        en: 'Clients limited to TLS 1.1 can no longer reach this server''s TLS services.'
+      redemarrage: true
+
+  # --------------------------------------------------------------------------------------------------- RDP
+  - id: win.rdp.nla
+    objet: windows_hote
+    titre: {fr: Bureau à distance avec authentification au niveau du réseau (NLA), en: Remote Desktop with Network Level Authentication (NLA)}
+    pourquoi:
+      fr: 'Sans NLA, l''écran d''ouverture de session est servi avant toute authentification, ce qui expose le service à des attaques sans identifiants.'
+      en: 'Without NLA, the logon screen is served before any authentication, exposing the service to unauthenticated attacks.'
+    references:
+      - {ref: anssi-essentiels-serveur-membre, id: "RDP : ne pas désactiver NLA"}
+      - {ref: cis-ws2022, id: document}
+    gravite: haute
+    fait: rdp.nla
+    quand: {fait: rdp.actif, op: eq, valeur: true}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name UserAuthentication -Type DWord -Value 1"}
+      impact:
+        fr: 'Les clients RDP sans CredSSP (très anciens) sont refusés ; un compte dont le mot de passe a expiré ne peut plus le changer à l''ouverture de session RDP.'
+        en: 'RDP clients without CredSSP (very old) are refused; an account with an expired password can no longer change it at RDP sign-in.'
+
+  - id: win.rdp.chiffrement
+    objet: windows_hote
+    titre: {fr: Niveau de chiffrement RDP élevé, en: High RDP encryption level}
+    pourquoi:
+      fr: 'Le niveau « élevé » impose le chiffrement fort dans les deux sens ; les niveaux inférieurs acceptent des clés plus courtes.'
+      en: 'The "high" level enforces strong encryption in both directions; lower levels accept shorter keys.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254369}
+    gravite: moyenne
+    fait: rdp.niveau_chiffrement
+    quand: {fait: rdp.actif, op: eq, valeur: true}
+    test: {op: ge, valeur: 3}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Par stratégie de groupe — Services Bureau à distance, Hôte de session, Sécurité, « Définir le niveau de chiffrement de la connexion client » sur « Niveau élevé ».'
+        en: 'Through Group Policy — Remote Desktop Services, Session Host, Security, "Set client connection encryption level" to "High Level".'
+      commandes:
+        - {langage: powershell, texte: "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name MinEncryptionLevel -Type DWord -Value 3"}
+
+  - id: win.rdp.rpc_securise
+    objet: windows_hote
+    titre: {fr: RPC sécurisé exigé par les services Bureau à distance, en: Secure RPC required by Remote Desktop Services}
+    pourquoi:
+      fr: 'Les échanges RPC entre client et serveur Bureau à distance doivent être chiffrés et authentifiés.'
+      en: 'RPC exchanges between Remote Desktop client and server must be encrypted and authenticated.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254368}
+    gravite: moyenne
+    fait: rdp.rpc_securise
+    quand: {fait: rdp.actif, op: eq, valeur: true}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Par stratégie de groupe — Services Bureau à distance, Hôte de session, Sécurité, « Demander une communication RPC sécurisée » sur Activé.'
+        en: 'Through Group Policy — Remote Desktop Services, Session Host, Security, "Require secure RPC communication" set to Enabled.'
+
+  # ---------------------------------------------------------------------------------------------- pare-feu
+  - id: win.parefeu.domaine
+    objet: windows_hote
+    titre: {fr: Pare-feu Windows actif (profil domaine), en: Windows Firewall on (domain profile)}
+    pourquoi:
+      fr: 'Le pare-feu local limite les services joignables même quand le réseau est de confiance ; c''est le profil actif d''un serveur membre.'
+      en: 'The local firewall limits reachable services even on a trusted network; it is the active profile of a member server.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254265}
+      - {ref: anssi-essentiels-serveur-membre, id: "§3 pare-feu Windows Defender"}
+    gravite: haute
+    fait: parefeu.domaine.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-NetFirewallProfile -Profile Domain -Enabled True"}
+      impact:
+        fr: 'Vérifier avant que les règles entrantes nécessaires (RDP, WinRM, applications) existent, sinon ces accès sont coupés.'
+        en: 'Check first that the needed inbound rules (RDP, WinRM, applications) exist, otherwise these accesses are cut.'
+
+  - id: win.parefeu.prive
+    objet: windows_hote
+    titre: {fr: Pare-feu Windows actif (profil privé), en: Windows Firewall on (private profile)}
+    pourquoi:
+      fr: 'Un profil désactivé laisse le serveur ouvert dès qu''une carte réseau est classée « privée ».'
+      en: 'A disabled profile leaves the server open as soon as a network adapter is classified "private".'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254265}
+    gravite: haute
+    fait: parefeu.prive.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-NetFirewallProfile -Profile Private -Enabled True"}
+      impact:
+        fr: 'Vérifier les règles entrantes avant d''activer le profil.'
+        en: 'Check inbound rules before turning the profile on.'
+
+  - id: win.parefeu.public
+    objet: windows_hote
+    titre: {fr: Pare-feu Windows actif (profil public), en: Windows Firewall on (public profile)}
+    pourquoi:
+      fr: 'Le profil public s''applique aux réseaux non reconnus ; désactivé, il expose tous les services du serveur.'
+      en: 'The public profile applies to unrecognized networks; disabled, it exposes every service of the server.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254265}
+    gravite: haute
+    fait: parefeu.public.actif
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-NetFirewallProfile -Profile Public -Enabled True"}
+      impact:
+        fr: 'Vérifier les règles entrantes avant d''activer le profil.'
+        en: 'Check inbound rules before turning the profile on.'
+
+  # ------------------------------------------------------------------------------------- Defender, BitLocker
+  - id: win.defender.temps_reel
+    objet: windows_hote
+    titre: {fr: Protection en temps réel de Microsoft Defender active, en: Microsoft Defender real-time protection on}
+    pourquoi:
+      fr: 'Sans analyse en temps réel, un fichier malveillant déposé sur le serveur n''est détecté qu''à l''analyse suivante, ou jamais.'
+      en: 'Without real-time scanning, a malicious file dropped on the server is only detected at the next scan, or never.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254248}
+    gravite: haute
+    fait: defender.temps_reel
+    quand: {fait: defender.present, op: eq, valeur: true}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-MpPreference -DisableRealtimeMonitoring $false"}
+      etapes:
+        fr: 'Si un autre antivirus protège ce serveur, Defender passe en mode passif ; déclarer alors une exception justifiée dans konfora.'
+        en: 'If another antivirus protects this server, Defender switches to passive mode; record a justified exception in konfora.'
+
+  - id: win.defender.signatures
+    objet: windows_hote
+    titre: {fr: Signatures Defender récentes, en: Recent Defender signatures}
+    pourquoi:
+      fr: 'Des signatures anciennes ne reconnaissent pas les menaces récentes.'
+      en: 'Old signatures do not recognize recent threats.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254248}
+    gravite: moyenne
+    fait: defender.signatures_age_jours
+    quand: {fait: defender.present, op: eq, valeur: true}
+    test: {op: le, valeur: $jours}
+    parametres:
+      jours: {type: entier, defaut: 7, min: 1, max: 90, libelle: {fr: Âge maximal des signatures (jours), en: Maximum signature age (days)}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Update-MpSignature"}
+      etapes:
+        fr: 'Vérifier la source des mises à jour (WSUS, partage de signatures, Internet) ; un serveur isolé a besoin d''une source interne.'
+        en: 'Check the update source (WSUS, signature share, Internet); an isolated server needs an internal source.'
+
+  - id: win.bitlocker.systeme
+    objet: windows_hote
+    titre: {fr: Volume système chiffré par BitLocker, en: System volume encrypted with BitLocker}
+    pourquoi:
+      fr: 'Un disque ou une sauvegarde de disque virtuel volé révèle tout son contenu s''il n''est pas chiffré.'
+      en: 'A stolen disk or virtual disk copy reveals its whole content if not encrypted.'
+    references:
+      - {ref: anssi-essentiels-serveur-membre, id: "§3 Configuration post-installation (BitLocker)"}
+      - {ref: disa-stig-ws2022, id: V-254262}
+    gravite: moyenne
+    fait: bitlocker.systeme.protege
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Install-WindowsFeature -Name BitLocker -IncludeAllSubFeature -IncludeManagementTools"}
+        - {langage: powershell, texte: "Enable-BitLocker -MountPoint $env:SystemDrive -TpmProtector -EncryptionMethod XtsAes256"}
+        - {langage: powershell, texte: "Add-BitLockerKeyProtector -MountPoint $env:SystemDrive -RecoveryPasswordProtector"}
+      etapes:
+        fr: 'Prévoir la conservation de la clé de récupération (Active Directory ou coffre) avant de chiffrer ; sur une VM, un TPM virtuel est nécessaire.'
+        en: 'Plan recovery key escrow (Active Directory or vault) before encrypting; a VM needs a virtual TPM.'
+      impact:
+        fr: 'Redémarrages nécessaires ; sans clé de récupération conservée, une panne du TPM rend le serveur illisible.'
+        en: 'Restarts required; without an escrowed recovery key, a TPM failure makes the server unreadable.'
+      redemarrage: true
+
+  # ------------------------------------------------------------------------------------------- PowerShell
+  - id: win.ps.scriptblock
+    objet: windows_hote
+    titre: {fr: Journalisation des blocs de script PowerShell, en: PowerShell script block logging}
+    pourquoi:
+      fr: 'Les attaques passent souvent par PowerShell ; journaliser les blocs exécutés (même obscurcis) permet l''enquête.'
+      en: 'Attacks often go through PowerShell; logging executed blocks (even obfuscated) enables investigation.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254377}
+    gravite: moyenne
+    fait: powershell.scriptblock
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Par stratégie de groupe — Composants Windows, Windows PowerShell, « Activer la journalisation de blocs de scripts PowerShell » sur Activé ; prévoir la taille du journal Microsoft-Windows-PowerShell/Operational.'
+        en: 'Through Group Policy — Windows Components, Windows PowerShell, "Turn on PowerShell Script Block Logging" set to Enabled; size the Microsoft-Windows-PowerShell/Operational log.'
+      commandes:
+        - {langage: powershell, texte: "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging' -Force | Out-Null"}
+        - {langage: powershell, texte: "New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging' -Name EnableScriptBlockLogging -PropertyType DWord -Value 1 -Force"}
+
+  - id: win.ps.v2
+    objet: windows_hote
+    titre: {fr: Windows PowerShell 2.0 retiré, en: Windows PowerShell 2.0 removed}
+    pourquoi:
+      fr: 'PowerShell 2.0 ignore la journalisation et les protections récentes ; un attaquant l''utilise pour les contourner.'
+      en: 'PowerShell 2.0 ignores logging and recent protections; attackers use it to bypass them.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254278}
+    gravite: moyenne
+    fait: powershell.v2_installe
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Uninstall-WindowsFeature -Name PowerShell-V2"}
+
+  # ------------------------------------------------------------------------------------------- audit avancé
+  - id: win.audit.validation_identifiants
+    objet: windows_hote
+    titre: {fr: Audit de la validation des identifiants (succès et échecs), en: Credential validation audited (success and failure)}
+    pourquoi:
+      fr: 'Ces événements révèlent les essais de mots de passe et les authentifications NTLM traitées par la machine.'
+      en: 'These events reveal password guessing and NTLM authentications handled by the machine.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254300}
+      - {ref: disa-stig-ws2022, id: V-254301}
+    gravite: moyenne
+    fait: audit.validation_identifiants
+    test: {op: eq, valeur: succes_echec}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "auditpol /set /subcategory:\"{0CCE923F-69AE-11D9-BED3-505054503030}\" /success:enable /failure:enable"}
+      etapes:
+        fr: 'De préférence par stratégie de groupe (Configuration avancée de la stratégie d''audit, Connexion de compte).'
+        en: 'Preferably through Group Policy (Advanced Audit Policy Configuration, Account Logon).'
+
+  - id: win.audit.ouverture_session
+    objet: windows_hote
+    titre: {fr: Audit des ouvertures de session (succès et échecs), en: Logon audited (success and failure)}
+    pourquoi:
+      fr: 'Savoir qui s''est connecté, quand et d''où, est la base de toute enquête.'
+      en: 'Knowing who signed in, when and from where, is the basis of any investigation.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254312}
+      - {ref: disa-stig-ws2022, id: V-254313}
+    gravite: moyenne
+    fait: audit.ouverture_session
+    test: {op: eq, valeur: succes_echec}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "auditpol /set /subcategory:\"{0CCE9215-69AE-11D9-BED3-505054503030}\" /success:enable /failure:enable"}
+
+  - id: win.audit.verrouillage_compte
+    objet: windows_hote
+    titre: {fr: Audit des verrouillages de compte, en: Account lockout audited}
+    pourquoi:
+      fr: 'Un verrouillage signale souvent une attaque par essais de mots de passe.'
+      en: 'A lockout often signals a password-guessing attack.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254309}
+    gravite: basse
+    fait: audit.verrouillage_compte
+    test: {op: in, valeur: [echec, succes_echec]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "auditpol /set /subcategory:\"{0CCE9217-69AE-11D9-BED3-505054503030}\" /failure:enable"}
+
+  - id: win.audit.creation_processus
+    objet: windows_hote
+    titre: {fr: Audit des créations de processus, en: Process creation audited}
+    pourquoi:
+      fr: 'L''historique des programmes lancés permet de retracer une intrusion.'
+      en: 'The history of launched programs makes it possible to trace an intrusion.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254307}
+    gravite: moyenne
+    fait: audit.creation_processus
+    test: {op: in, valeur: [succes, succes_echec]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "auditpol /set /subcategory:\"{0CCE922B-69AE-11D9-BED3-505054503030}\" /success:enable"}
+
+  - id: win.audit.gestion_groupes
+    objet: windows_hote
+    titre: {fr: Audit de la gestion des groupes de sécurité, en: Security group management audited}
+    pourquoi:
+      fr: 'L''ajout d''un compte à un groupe d''administration est un geste typique d''élévation de privilèges.'
+      en: 'Adding an account to an administrative group is a typical privilege escalation step.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254303}
+    gravite: basse
+    fait: audit.gestion_groupes
+    test: {op: in, valeur: [succes, succes_echec]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "auditpol /set /subcategory:\"{0CCE9237-69AE-11D9-BED3-505054503030}\" /success:enable"}
+
+  # ------------------------------------------------------------------------- mots de passe et verrouillage
+  - id: win.mdp.longueur
+    objet: windows_hote
+    titre: {fr: Longueur minimale des mots de passe locaux, en: Minimum local password length}
+    pourquoi:
+      fr: 'Un mot de passe court se devine ou se casse rapidement.'
+      en: 'A short password is quickly guessed or cracked.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254291}
+    gravite: moyenne
+    fait: mdp.longueur_min
+    test: {op: ge, valeur: $longueur}
+    parametres:
+      longueur: {type: entier, defaut: 14, min: 8, max: 128, libelle: {fr: Longueur minimale, en: Minimum length}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "net accounts /minpwlen:{longueur}"}
+      etapes:
+        fr: 'Sur un serveur membre, régler de préférence la stratégie par GPO ; net accounts règle la stratégie locale.'
+        en: 'On a member server, preferably set the policy through a GPO; net accounts sets the local policy.'
+
+  - id: win.mdp.age_max
+    objet: windows_hote
+    titre: {fr: Durée de vie maximale des mots de passe locaux, en: Maximum local password age}
+    pourquoi:
+      fr: 'Un mot de passe qui n''expire jamais reste valable indéfiniment après une fuite.'
+      en: 'A password that never expires stays valid indefinitely after a leak.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254289}
+    gravite: basse
+    fait: mdp.age_max_jours
+    test: {op: between, valeur: [1, $jours]}
+    parametres:
+      jours: {type: entier, defaut: 180, min: 1, max: 999, libelle: {fr: Durée maximale (jours), en: Maximum age (days)}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "net accounts /maxpwage:{jours}"}
+
+  - id: win.verrouillage.seuil
+    objet: windows_hote
+    titre: {fr: Verrouillage des comptes après des échecs répétés, en: Account lockout after repeated failures}
+    pourquoi:
+      fr: 'Sans seuil de verrouillage, un attaquant peut essayer des mots de passe sans limite.'
+      en: 'Without a lockout threshold, an attacker can try passwords without limit.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254286}
+      - {ref: ms-baseline-ws2025-blog, id: "Account lockout threshold"}
+    gravite: moyenne
+    fait: verrouillage.seuil
+    test: {op: between, valeur: [1, $seuil]}
+    parametres:
+      seuil: {type: entier, defaut: 5, min: 1, max: 50, libelle: {fr: Nombre maximal d'échecs, en: Maximum failed attempts}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "net accounts /lockoutthreshold:{seuil}"}
+      impact:
+        fr: 'Un seuil bas permet à un tiers de bloquer volontairement des comptes (déni de service) ; garder un accès de secours.'
+        en: 'A low threshold lets a third party lock accounts on purpose (denial of service); keep a break-glass access.'
+
+  - id: win.verrouillage.duree
+    objet: windows_hote
+    titre: {fr: Durée de verrouillage suffisante, en: Sufficient lockout duration}
+    pourquoi:
+      fr: 'Un verrouillage trop court ne ralentit presque pas une attaque par essais.'
+      en: 'A too short lockout barely slows down a guessing attack.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254285}
+      - {ref: ms-baseline-ws2025-blog, id: "Account lockout duration"}
+    gravite: basse
+    fait: verrouillage.duree_min
+    test: {op: ge, valeur: $duree}
+    parametres:
+      duree: {type: entier, defaut: 15, min: 1, max: 99999, libelle: {fr: Durée minimale (minutes), en: Minimum duration (minutes)}}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "net accounts /lockoutduration:{duree}"}
+
+  # ------------------------------------------------------------------------------------------ comptes intégrés
+  - id: win.comptes.invite
+    objet: windows_hote
+    titre: {fr: Compte Invité désactivé, en: Guest account disabled}
+    pourquoi:
+      fr: 'Le compte Invité permet un accès sans mot de passe personnel.'
+      en: 'The Guest account allows access without a personal password.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254445}
+    gravite: haute
+    fait: comptes.invite.active
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-LocalUser | Where-Object SID -like 'S-1-5-21-*-501' | Disable-LocalUser"}
+
+  - id: win.comptes.admin_renomme
+    objet: windows_hote
+    titre: {fr: Compte Administrateur intégré renommé, en: Built-in Administrator account renamed}
+    pourquoi:
+      fr: 'Le nom par défaut est connu de tous ; le renommer retire une moitié du couple identifiant / mot de passe aux attaques automatiques.'
+      en: 'The default name is known to everyone; renaming it removes half of the user name / password pair from automated attacks.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254447}
+    gravite: basse
+    fait: comptes.administrateur.renomme
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Get-LocalUser | Where-Object SID -like 'S-1-5-21-*-500' | Rename-LocalUser -NewName 'NOUVEAU-NOM'"}
+      etapes:
+        fr: 'Remplacer NOUVEAU-NOM par un nom choisi ; de préférence par stratégie de groupe (« Comptes - renommer le compte administrateur »).'
+        en: 'Replace NOUVEAU-NOM with a chosen name; preferably through Group Policy ("Accounts - Rename administrator account").'
+      impact:
+        fr: 'Les scripts ou tâches qui citent le compte par son nom doivent être mis à jour.'
+        en: 'Scripts or tasks that reference the account by name must be updated.'
+
+  - id: win.laps
+    objet: windows_hote
+    titre: {fr: Mot de passe administrateur local géré par LAPS, en: Local administrator password managed by LAPS}
+    pourquoi:
+      fr: 'Un même mot de passe d''administrateur local sur plusieurs serveurs permet de rebondir de l''un à l''autre ; LAPS le rend unique et le renouvelle.'
+      en: 'The same local administrator password on several servers allows lateral movement; LAPS makes it unique and rotates it.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254239}
+      - {ref: anssi-essentiels-serveur-membre, id: "§3 mots de passe des administrateurs locaux (LAPS)"}
+      - {ref: ms-learn-laps, id: BackupDirectory}
+    gravite: haute
+    fait: laps.actif
+    quand: {fait: systeme.controleur_domaine, op: eq, valeur: false}
+    test: {op: eq, valeur: true}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Par stratégie de groupe — Système, LAPS, « Configurer le répertoire de sauvegarde du mot de passe » sur Active Directory (ou Microsoft Entra ID) ; mettre à jour le schéma AD au préalable (Update-LapsADSchema) et déléguer la lecture.'
+        en: 'Through Group Policy — System, LAPS, "Configure password backup directory" set to Active Directory (or Microsoft Entra ID); update the AD schema first (Update-LapsADSchema) and delegate read access.'
+
+  - id: win.systeme.ouverture_auto
+    objet: windows_hote
+    titre: {fr: Pas de mot de passe d'ouverture de session automatique stocké, en: No stored automatic logon password}
+    pourquoi:
+      fr: 'L''ouverture de session automatique garde le mot de passe dans le registre (DefaultPassword), lisible par tout administrateur ou outil de vol d''identifiants.'
+      en: 'Automatic logon keeps the password in the registry (DefaultPassword), readable by any administrator or credential-theft tool.'
+    references:
+      - {ref: ms-learn-autologon, id: "AutoAdminLogon / DefaultPassword"}
+      - {ref: cis-ws2022, id: document}
+    gravite: haute
+    fait: systeme.ouverture_auto_mdp_stocke
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' -Name AutoAdminLogon -Value '0'"}
+        - {langage: powershell, texte: "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' -Name DefaultPassword"}
+      impact:
+        fr: 'La session ne s''ouvre plus seule au démarrage ; changer ensuite le mot de passe du compte concerné.'
+        en: 'The session no longer opens by itself at startup; then change the affected account''s password.'
+
+  # ---------------------------------------------------------------------------------- mises à jour, services
+  - id: win.maj.recence
+    objet: windows_hote
+    titre: {fr: Correctifs de sécurité récents installés, en: Recent security updates installed}
+    pourquoi:
+      fr: 'Microsoft publie des correctifs chaque mois ; un serveur sans mise à jour récente garde des failles connues et exploitées.'
+      en: 'Microsoft ships fixes every month; a server without a recent update keeps known, exploited flaws.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254247}
+      - {ref: anssi-essentiels-serveur-membre, id: "§2 mise à jour avant raccordement"}
+    gravite: haute
+    fait: maj.jours_depuis_dernier_correctif
+    test: {op: le, valeur: $jours}
+    parametres:
+      jours: {type: entier, defaut: 45, min: 1, max: 365, libelle: {fr: Âge maximal du dernier correctif (jours), en: Maximum age of the latest update (days)}}
+    correction:
+      mode: manuel
+      etapes:
+        fr: 'Installer la dernière mise à jour cumulative (Windows Update, WSUS ou catalogue Microsoft Update pour un serveur isolé), puis redémarrer.'
+        en: 'Install the latest cumulative update (Windows Update, WSUS or Microsoft Update Catalog for an isolated server), then restart.'
+      commandes:
+        - {langage: powershell, texte: "Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 5"}
+      redemarrage: true
+
+  - id: win.service.spooler
+    objet: windows_hote
+    titre: {fr: Spouleur d'impression désactivé hors serveur d'impression, en: Print Spooler disabled on non-print servers}
+    pourquoi:
+      fr: 'Le spouleur a connu de graves failles (PrintNightmare) ; inutile sur un serveur qui n''imprime pas, il doit être désactivé.'
+      en: 'The spooler has had severe flaws (PrintNightmare); useless on a server that does not print, it should be disabled.'
+    references:
+      - {ref: ms-learn-services, id: "Print Spooler (Spooler)"}
+      - {ref: cis-ws2022, id: document}
+    gravite: moyenne
+    fait: service.spooler.demarrage
+    quand:
+      - {fait: systeme.serveur_impression, op: eq, valeur: false}
+      - {fait: systeme.controleur_domaine, op: eq, valeur: false}
+    test: {op: in, valeur: [Disabled, absent]}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Stop-Service -Name Spooler -Force"}
+        - {langage: powershell, texte: "Set-Service -Name Spooler -StartupType Disabled"}
+      impact:
+        fr: 'Plus aucune impression ni gestion d''imprimante depuis ce serveur (y compris les applications qui génèrent des PDF par une imprimante virtuelle).'
+        en: 'No more printing or printer management from this server (including applications producing PDFs through a virtual printer).'
+
+  # ----------------------------------------------------------------------------------------------- WinRM
+  - id: win.winrm.non_chiffre
+    objet: windows_hote
+    titre: {fr: Service WinRM sans trafic non chiffré, en: WinRM service refuses unencrypted traffic}
+    pourquoi:
+      fr: 'Autoriser le trafic non chiffré expose les commandes d''administration et leurs résultats sur le réseau.'
+      en: 'Allowing unencrypted traffic exposes administration commands and their output on the network.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254382}
+    gravite: haute
+    fait: winrm.service.non_chiffre
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-Item -Path WSMan:\\localhost\\Service\\AllowUnencrypted -Value $false"}
+
+  - id: win.winrm.basic
+    objet: windows_hote
+    titre: {fr: Service WinRM sans authentification Basic, en: WinRM service without Basic authentication}
+    pourquoi:
+      fr: 'L''authentification Basic transmet le mot de passe à chaque requête, simplement encodé.'
+      en: 'Basic authentication sends the password with each request, merely encoded.'
+    references:
+      - {ref: disa-stig-ws2022, id: V-254381}
+    gravite: haute
+    fait: winrm.service.basic
+    test: {op: eq, valeur: false}
+    correction:
+      mode: manuel
+      commandes:
+        - {langage: powershell, texte: "Set-Item -Path WSMan:\\localhost\\Service\\Auth\\Basic -Value $false"}
+      impact:
+        fr: 'Les outils qui se connectent en Basic (certains scripts ou supervisions) devront passer à Kerberos ou à un certificat.'
+        en: 'Tools connecting with Basic (some scripts or monitoring) must move to Kerberos or certificates.'
