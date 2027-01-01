@@ -3,7 +3,7 @@
    konfora — interface web (vanilla JS, aucune dépendance externe, CSP script-src 'self').
    Routage par ancre : #/  #/findings?statut=&gravite=&plateforme=&cible=&q=&regle=&tri=&page=  #/finding?id=&onglet=
                        #/corrections?etat=  #/correction?id=  #/exceptions?vue=  #/targets  #/objects?cible=&type=&q=
-                       #/object?id=  #/audits?cible=  #/audit?id=&statut=  #/rules?profil=&plateforme=&gravite=&objet=&q=
+                       #/object?id=  #/audits?cible=  #/audit-detail?id=&statut=  #/rules?profil=&plateforme=&gravite=&objet=&q=
                        #/profiles?id=  #/settings ; socle : #/ports, #/access, #/system, #/updates, #/security,
                        #/config, #/appbackup, #/alerts, #/audit, #/setup, #/about, #/immuable.
    Accès : au démarrage GET /api/v1/auth/methods → assistant de premier démarrage, connexion ou appli (socle.js) ;
@@ -225,7 +225,7 @@ const ECRANS = {
   objects: { fn: ecranObjets, titre: 'nav.objets' },
   object: { fn: ecranObjet, titre: 'ob.titre', nav: 'objects' },
   audits: { fn: ecranAudits, titre: 'nav.audits' },
-  audit: { fn: ecranAudit, titre: 'au.titre', nav: 'audits' },
+  'audit-detail': { fn: ecranDetailAudit, titre: 'au.titre', nav: 'audits' },
   rules: { fn: ecranRegles, titre: 'nav.regles' },
   profiles: { fn: ecranProfils, titre: 'nav.profils' },
   settings: { fn: ecranReglages, titre: 'reg.titre', role: 'admin' },
@@ -249,6 +249,7 @@ async function router() {
   $$('.voile-detail, .detail').forEach(x => x.remove());
   const socle = SOCLE_ECRANS[nom];
   const e = ECRANS[nom];
+  if (nom === 'audit' && params.get('id')) { remplacerAncre(ancre('audit-detail', Object.fromEntries(params))); return router(); }   // ancien lien
   if (!e && !socle) { remplacerAncre('#/'); return router(); }
   marquerNav(e && e.nav ? e.nav : nom);
   if ((e && e.role && !aLeRole(e.role)) || (socle && !aLeRole(socle.role))) { remplacerAncre('#/'); return router(); }
@@ -824,7 +825,7 @@ async function ecranConstat(params, signal) {
   const hist = x.historique.length ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl' },
     h('thead', null, h('tr', null, [t('col.audit'), t('col.date'), t('col.statut'), t('col.vu')].map(c => h('th', { scope: 'col' }, c)))),
     h('tbody', null, x.historique.map(e => h('tr', { class: e.audit_id === x.audit_id ? 'courant' : null },
-      h('td', null, h('a', { href: ancre('audit', { id: e.audit_id }) }, t('au.numero', { n: e.audit_id }))),
+      h('td', null, h('a', { href: ancre('audit-detail', { id: e.audit_id }) }, t('au.numero', { n: e.audit_id }))),
       h('td', { class: 'nowrap' }, fmtDateHeure(e.debut)),
       h('td', null, pastilleStatut(e.statut)),
       h('td', null, valeurBrute(lireJson(e.vu)))))))) : vide(t('fc.aucun_historique'), 'history');
@@ -1623,14 +1624,14 @@ async function ecranObjet(params, signal) {
   return { node: h('div', { class: 'page' }, ph, ob.barre, ...Object.values(ob.panneaux)), titre: o.nom };
 }
 
-/* ================================================================== 8. Audits (#/audits, #/audit?id=) */
+/* ================================================================== 8. Audits (#/audits, #/audit-detail?id=) */
 async function ecranAudits(params, signal) {
   const cible = params.get('cible') || '';
   const [liste, cibles] = await Promise.all([api('/api/v1/audits?limite=500' + (cible ? '&cible=' + encodeURIComponent(cible) : ''), { signal }), api('/api/v1/targets', { signal })]);
   const sCible = choix([['', t('fd.toutes_cibles')], ...cibles.map(c => [c.id, c.nom])], cible, { 'aria-label': t('col.cible') });
   sCible.addEventListener('change', () => { location.hash = ancre('audits', { cible: sCible.value }); });
-  const lignes = liste.map(a => ligneCliquable(ancre('audit', { id: a.id }), [
-    h('td', { class: 'num' }, h('a', { href: ancre('audit', { id: a.id }) }, '#' + a.id)),
+  const lignes = liste.map(a => ligneCliquable(ancre('audit-detail', { id: a.id }), [
+    h('td', { class: 'num' }, h('a', { href: ancre('audit-detail', { id: a.id }) }, '#' + a.id)),
     h('td', null, a.cible || '—'),
     h('td', { class: 'nowrap' }, fmtDateHeure(a.debut), h('div', { class: 'faible petit' }, a.fin ? t('au.duree', { s: nf(Math.max(0, Math.round(a.fin - a.debut))) }) : '')),
     h('td', null, pastilleAudit(a), a.etat === 'erreur' ? h('div', { class: 'danger-txt petit' }, libErreur(a.erreur_cle)) : null),
@@ -1649,14 +1650,15 @@ function pastilleAudit(a) {
   if (a.etat === 'erreur') return h('span', { class: 'pill pill-danger' }, ic('alert'), t('au.e_erreur'));
   return h('span', { class: 'pill' }, ic('refresh', 'tourne'), t('au.e_en_cours'));
 }
-async function ecranAudit(params, signal) {
+async function ecranDetailAudit(params, signal) {
   const id = Number(params.get('id'));
+  if (!(id > 0)) { location.replace('#/audits'); return { node: chargement() }; }
   const statut = params.get('statut') || '';
   const [a] = await Promise.all([api('/api/v1/audits/' + id, { signal }), types(), catalogue()]);
   const tot = a.totaux || {};
   const n = {};
   for (const r of a.resultats) n[r.statut] = (n[r.statut] || 0) + 1;
-  const segs = segments([['', t('fd.tous'), a.resultats.length], ...STATUTS.map(st => [st, libStatut(st), n[st] || 0])], statut, v => ancre('audit', { id, statut: v }));
+  const segs = segments([['', t('fd.tous'), a.resultats.length], ...STATUTS.map(st => [st, libStatut(st), n[st] || 0])], statut, v => ancre('audit-detail', { id, statut: v }));
   const rang = { ecart: 0, inconnu: 1, exception: 2, conforme: 3, na: 4 };
   const res = a.resultats.filter(r => !statut || r.statut === statut).sort((x, y) => (rang[x.statut] - rang[y.statut]) || (GRAVITES.indexOf(x.gravite) - GRAVITES.indexOf(y.gravite)));
   const lignes = res.slice(0, 2000).map(r => ligneCliquable(ancre('finding', { id: r.id }), [h('td', null, pastilleStatut(r.statut)), h('td', null, pastilleGravite(r.gravite)),

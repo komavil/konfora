@@ -15,3 +15,5 @@ Première version publique.
 - **Mises à jour** depuis l'interface
 - **Thème** : clair ou sombre
 - **Langues** : français, anglais
+- **Restauration et mise à jour** jamais interrompues par un redémarrage demandé
+- **Console** : accueil court, une langue à la fois

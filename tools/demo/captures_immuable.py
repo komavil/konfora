@@ -38,6 +38,10 @@ def etat_nominal() -> dict:
         "actif": True, "hostname": "konfora-01a", "version": "0.0.1", "essai": False, "secours": False, "propres": [],
         "emplacements": [{"partition": "/dev/sda2", "version": "0.0.1", "en_service": True},
                          {"partition": "/dev/sda3", "vide": True}],
+        "deux_images": {"support": "courante", "compatibilite": {"ok": True}, "en_attente": [], "socle_seul": False, "images": [
+            {"couche": "socle", "version": "0.0.3", "noyau": "6.12.74+deb13-amd64"},
+            {"couche": "appli", "nom": "konfora", "version": "0.0.1", "ksocle": "0.6.0", "autre_version": "0.0.2", "socle_min": "0.0.3",
+             "socle_max": "0.0.3", "emplacements": [{"version": "0.0.1", "en_service": True}, {"version": "0.0.2"}]}]},
         "integrite": {"ok": True, "ts": MAINTENANT - 1500}, "alertes": {}, "maintenance": {},
         "conf": {"partition": "/dev/sda5", "taille": 256 << 20, "libre": 231 << 20},
         "donnees": {"partition": "/dev/sdb1", "taille": 20 << 30, "libre": 18 << 30, "lie": UUID, "jeton": True,
@@ -61,13 +65,16 @@ def alerte(titre: str, titre_en: str, message: str, message_en: str = "") -> dic
 
 def moteur():
     """Vrai moteur de l'appliance, chargé sans rien exécuter : ses réponses simulées passent par sa vraie traduction."""
-    sys.path.insert(0, str(RACINE / "appliance"))
-    from konfora_socle import moteur as m
+    sys.path[:0] = [str(RACINE / "appliance"), str(RACINE / "backend" / "app" / "_vendor")]
+    import konfora_socle  # noqa: F401  (déclaration de l'appliance)
+    from ksocle.appliance import moteur as m
     m.SOCLE_PY = str(RACINE / "appliance" / "socle-immuable" / "bin" / "socle.py")
     return m
 
 
-ACTIONS = {"": "etat", "/config": "config_liste", "/maj": "maj_statut", "/voie": "voie_etat"}
+ACTIONS = {"": "etat", "/config": "config_liste", "/maj": "maj_statut", "/voie": "voie_etat", "/certificat": "certificat_lire"}
+CRT = {"sujet": "CN=konfora-01a", "emetteur": "CN=konfora-01a", "autosigne": True, "fin": "2029-03-09 08:00:00",
+       "noms": ["konfora-01a", "192.0.2.20"], "sha256": ":".join(["1A", "C9", "5E", "07"] * 8)}
 
 
 def etats() -> dict:
@@ -129,6 +136,8 @@ def simuler(page, etat: dict, vers: list, lang: str):
             corps = {"etat": "inactive", "envoyes": []}
         elif chemin == "/voie":
             corps = VOIE
+        elif chemin == "/certificat":
+            corps = CRT
         else:
             corps = []
         if chemin in ACTIONS and chemin != "/config":

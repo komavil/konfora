@@ -143,7 +143,7 @@ def parcours(page, lang, theme, suffixe=""):
     prendre(page, "exceptions", lang, theme)
     ouvrir(page, "audits", ".tbl-audits")
     prendre(page, "audits", lang, theme)
-    ouvrir(page, f"audit?id={audit}", ".kpi-audit")
+    ouvrir(page, f"audit-detail?id={audit}", ".kpi-audit")
     prendre(page, "audit", lang, theme)
     ouvrir(page, "settings", ".grille-reglages")
     prendre(page, "reglages", lang, theme)

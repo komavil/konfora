@@ -356,3 +356,16 @@ def test_empreinte_des_scripts_de_collecte(dico):
     assert re.search(r"\.sc-sha \{[^}]*user-select: all", css)
     for l in ("fr", "en"):
         assert "Get-FileHash" in dico[l]["imp.comparer_sha"] and "sha256sum" in dico[l]["imp.comparer_sha"]
+
+
+def test_aucun_ecran_ne_cache_celui_de_l_administration_commune():
+    """« Journal d'audit » ouvrait le détail d'un audit de conformité inexistant (GET /api/v1/audits/0, 404)."""
+    js = (Path(__file__).parents[1] / 'backend/app/static/app.js').read_text(encoding='utf-8')
+    commun = (Path(__file__).parents[1] / 'backend/app/_vendor/ksocle/web/socle/socle.js').read_text(encoding='utf-8')
+
+    def routes(t, debut, fin):
+        t = t[t.index(debut):]
+        return set(re.findall(r"^\s+'?([\w-]+)'?: \{ fn", t[:t.index(fin)], re.M))
+    app, socle = routes(js, 'const ECRANS = {', '\n};'), routes(commun, 'SOCLE_ECRANS = {', '\n};')
+    assert 'audit' in socle and 'audits' in app and app & socle == set()
+    assert "if (!(id > 0))" in js
