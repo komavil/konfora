@@ -103,7 +103,9 @@ CATALOGUE = catalogue_mod.charger(actions=ACTIONS)    # catalogue incohérent : 
 imports.charger()
 appli = Appli.depuis_env("konfora", VERSION, base=DONNEES / "socle.sqlite")
 appli.confirmer_acces = True             # identité redemandée pour ouvrir un accès, changer ou lire une sauvegarde
+appli.corps_max = MAX_CORPS
 socle = Socle(appli, surveillance.TITRES)
+socle.envois["/api/v1/imports/{cid}"] = None          # lu en flux et borné par la route (imports.LIMITE_FICHIER)
 auditeur = Auditeur(base, coffre, CATALOGUE)
 
 
@@ -365,7 +367,14 @@ def _reauth(request: Request, valeur) -> None:
     if i.methode not in ("local", "ad"):
         return
     acc, ip = socle.acces, _ip(request)
-    acc.freiner(ip)
+    with acc.essai(ip, i.utilisateur, session=True) as essai:
+        if not _secret_valable(i, valeur):
+            acc.echec(ip, i.utilisateur, i.methode, "reauth", essai=essai)
+            raise Refus(401, "auth.reauth")
+
+
+def _secret_valable(i, valeur) -> bool:
+    acc = socle.acces
     v = valeur if isinstance(valeur, str) else ""
     if v and len(v) <= 1024:
         exiger(socle.garde, *(("comptes", i.utilisateur) if i.methode == "local" else ("connexions", "ad")))
@@ -374,17 +383,16 @@ def _reauth(request: Request, valeur) -> None:
                                  (i.utilisateur,))
             if r and (verifier_mdp(v, r[0]["hash"]) or
                       (r[0]["totp_etat"] == "on" and acc._totp_ok(r[0]["totp_secret"], v, i.utilisateur))):
-                return
+                return True
         else:
             try:
                 nom, _ = acc.ad_authentifier(acc.ad_cfg(), i.utilisateur, v)
                 if nom == i.utilisateur.lower():
-                    return
+                    return True
             except Refus as e:
                 if e.code != 401:
                     raise
-    acc.echec(ip, i.utilisateur, i.methode, "reauth")
-    raise Refus(401, "auth.reauth")
+    return False
 
 
 # ---------------------------------------------------------------------------------------------- santé, types

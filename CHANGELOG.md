@@ -17,3 +17,7 @@ Première version publique.
 - **Langues** : français, anglais
 - **Restauration et mise à jour** jamais interrompues par un redémarrage demandé
 - **Console** : accueil court, une langue à la fois
+- **Groupes Active Directory** : saisis par nom de compte ou par DN
+- **Connexion unique (OIDC)** : une session dure 4 heures au plus
+- **Double authentification** : mot de passe demandé pour l'activer ou la retirer
+- **Arrêt** : n'attend plus une page web ouverte

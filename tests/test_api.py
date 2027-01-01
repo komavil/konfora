@@ -3,6 +3,7 @@
 exigée, audit, score, constats, profils, exceptions, import de fichier, corrections (proposée → validée → appliquée,
 sceau, confirmation, quatre yeux, valeur changée entre-temps), rapport CSV, contrôle d'accès."""
 import json
+import os
 import textwrap
 
 import pytest
@@ -308,3 +309,66 @@ def test_jeton_d_api_refuse_sur_le_systeme_immuable(client, monkeypatch):
     r = client.post("/api/v1/immuable/nettoyage", json={}, headers={"Authorization": "Bearer " + r.json()["valeur"],
                                                                  "X-Konfora-Cle": ""})
     assert r.status_code == 403, r.text
+
+
+def test_import_de_plus_d_un_mio(client):
+    """Script de collecte de plus de 2 Mio, limite des requêtes ordinaires : accepté, avec ou sans taille annoncée."""
+    c = client.post("/api/v1/targets", json={"nom": "gros", "type": "import", "plateforme": "linux"}).json()
+    brut = json.dumps({"konfora": 1, "collecteur": "linux", "objets": [
+        {"type": "linux_hote", "ref": "srv9", "nom": "srv9", "faits": {"sshd.permitrootlogin": "no"}}]}).encode() + b" " * (3 << 20)
+    for corps in (brut, iter([brut[:1 << 20], brut[1 << 20:]])):
+        r = client.post(f"/api/v1/imports/{c['id']}", content=corps)
+        assert r.status_code == 200 and r.json()["import"]["objets"] == 1, r.text
+
+
+def test_sauvegarde_de_plus_d_un_mio_envoyee(client, tmp_path):
+    phrase, nas = "phrase-de-passe-konfora-test", tmp_path / "nas"
+    nas.mkdir()
+    client.main.socle.appli.reauth_passerelle = True
+    client.main.socle.stock.poser("essai_volume", os.urandom(2 << 20).hex())
+    r = client.put("/api/v1/appbackup", json={"phrase": phrase, "phrase_confirmation": phrase,
+                                              "destination": {"type": "local", "chemin": str(nas)}})
+    assert r.status_code == 200, r.text
+    r = client.post("/api/v1/appbackup/run", json={}).json()
+    contenu = (nas / r["nom"]).read_bytes()
+    assert len(contenu) > 2 << 20
+    f = client.post("/api/v1/appbackup/restore/upload", content=contenu)
+    assert f.status_code == 200, f.text
+    a = client.post("/api/v1/appbackup/restore/preview", json={"id": f.json()["id"], "passphrase": phrase})
+    assert a.status_code == 200 and a.json()["resume"], a.text
+
+
+def test_requete_ordinaire_trop_grande_refusee(client):
+    assert client.post("/api/v1/auth/login", content=b" " * ((2 << 20) + 1)).status_code == 413
+    assert client.post("/api/v1/auth/login", content=b" " * (2 << 20)).status_code != 413
+
+
+def test_essais_de_reauthentification_comptes_avant_le_calcul(client, monkeypatch):
+    """Demandes lancées ensemble : cinq vérifications au plus ; un succès ne compte pas."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from ksocle.admin.acces import Identite
+    m, mdp = client.main, "Essai-2026-solide!"
+    m.socle.acces.creer_local("patron", mdp, "admin", False)
+    req = SimpleNamespace(state=SimpleNamespace(identite=Identite("patron", "admin", "local")), cookies={},
+                          client=SimpleNamespace(host="192.0.2.1"))
+    for _ in range(7):
+        m._reauth(req, mdp)
+    faits = []
+
+    def lent(*a):
+        faits.append(1)
+        time.sleep(0.2)
+        return False
+    monkeypatch.setattr(m, "verifier_mdp", lent)
+
+    def essai(_):
+        try:
+            m._reauth(req, "faux")
+        except m.Refus as e:
+            return e.code
+    with ThreadPoolExecutor(12) as ex:
+        assert sorted(ex.map(essai, range(12))) == [401] * 5 + [429] * 7
+    assert len(faits) == 5
