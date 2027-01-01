@@ -5,6 +5,8 @@ l'appliance embarque, et pip-audit est bloquant ; gitleaks et images de la CI é
 import re
 from pathlib import Path
 
+import pytest
+
 RACINE = Path(__file__).resolve().parents[1]
 
 
@@ -43,6 +45,8 @@ def test_dockerfile_installe_le_verrou_avec_empreintes():
 
 
 def test_ci_debian13_pip_audit_et_gitleaks():
+    if not (RACINE / ".gitlab-ci.yml").exists():
+        pytest.skip("copie publique : intégration GitLab non publiée")
     ci = (RACINE / ".gitlab-ci.yml").read_text()
     for job in ("pytest:", "pytest-debian13:", "pip-audit:", "secret-scan:"):
         assert re.search(rf"^{job}", ci, re.M), job
