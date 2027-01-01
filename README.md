@@ -8,6 +8,10 @@
 **Checks that your infrastructure is secure**: score, findings and proposed fixes.
 Version 0.0.1-alpha. *[Français](README.fr.md)*
 
+| Dashboard | Fix preview |
+|---|---|
+| ![Dashboard](docs/images/dashboard-en-dark.png) | ![Fix preview](docs/images/fix-en-dark.png) |
+
 ## Install
 
 [Latest release](https://github.com/komavil/konfora/releases)

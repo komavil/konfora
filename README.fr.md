@@ -8,6 +8,10 @@
 **Vérifie que l'infrastructure est bien sécurisée** : score, écarts et corrections proposées.
 Version 0.0.1-alpha. *[English](README.md)*
 
+| Tableau de bord | Aperçu d'une correction |
+|---|---|
+| ![Tableau de bord](docs/images/dashboard-fr-dark.png) | ![Aperçu d'une correction](docs/images/fix-fr-dark.png) |
+
 ## Installation
 
 [Dernière version](https://github.com/komavil/konfora/releases)
