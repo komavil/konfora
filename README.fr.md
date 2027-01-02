@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+**by [Komavil](https://komavil.eu)** · [GitHub](https://github.com/komavil) · [YouTube](https://www.youtube.com/@komavil)
+
 **Vérifie que l'infrastructure est bien sécurisée** : score, écarts et corrections proposées.
 Version 0.0.1-alpha. *[English](README.md)*
 
